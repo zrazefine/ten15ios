@@ -7,11 +7,14 @@ on:
       - 'TendieMaker/**'
       - 'TendieMaker.xcodeproj/**'
       - '.github/workflows/build-ios15.yml'
+concurrency:
+  group: tendiemaker-ios15-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
