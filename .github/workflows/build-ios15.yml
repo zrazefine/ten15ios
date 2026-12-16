@@ -1,0 +1,38 @@
+name: Build TendieMaker iOS 15
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'TendieMaker/**'
+      - 'TendieMaker.xcodeproj/**'
+      - '.github/workflows/build-ios15.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned arm64 app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project TendieMaker.xcodeproj -target TendieMaker -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CONFIGURATION_BUILD_DIR="$PWD/build" build
+      - name: Validate and package IPA
+        run: |
+          set -euo pipefail
+          APP=build/TendieMaker.app
+          test -f "$APP/TendieMaker"
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")" = "15.0"
+          mkdir -p Payload dist
+          ditto "$APP" Payload/TendieMaker.app
+          zip -qry dist/TendieMaker-iOS15.ipa Payload
+          unzip -tq dist/TendieMaker-iOS15.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TendieMaker-iOS15
+          path: dist/TendieMaker-iOS15.ipa
+          if-no-files-found: error
