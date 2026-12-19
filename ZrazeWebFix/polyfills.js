@@ -94,6 +94,7 @@
   });
   install(URL,'canParse',function(input,base){
     if(arguments.length===0) throw new TypeError('Missing URL');
+    if(typeof input==='symbol'||typeof base==='symbol') throw new TypeError('Invalid URL argument');
     var s=String(input), b=base===undefined?undefined:String(base);
     try { if(b===undefined) new URL(s); else new URL(s,b); return true; } catch (_) {return false;}
   });
@@ -119,7 +120,7 @@
     if(typeof callback!=='function')throw new TypeError('Expected function');
     var result=O.create(null),i=0;
     for(var value of items){
-      var key=callback(value,i++);
+      var key=Reflect.ownKeys({[callback(value,i++)]:0})[0];
       if(!O.prototype.hasOwnProperty.call(result,key))result[key]=[];
       result[key].push(value);
     }
@@ -134,6 +135,82 @@
       result.get(key).push(value);
     }
     return result;
+  });
+  // Additional feature-detected ECMAScript helpers. Never replace native implementations.
+  install(Promise,'try',function(callback){
+    var args=A.prototype.slice.call(arguments,1);
+    return new this(function(resolve){resolve(Reflect.apply(callback,undefined,args));});
+  });
+  install(URL,'parse',function(input,base){
+    if(arguments.length===0) throw new TypeError('Missing URL');
+    if(typeof input==='symbol'||typeof base==='symbol') throw new TypeError('Invalid URL argument');
+    var s=String(input), b=base===undefined?undefined:String(base);
+    try {return b===undefined?new URL(s):new URL(s,b);} catch (_) {return null;}
+  });
+  var typedArrayPrototype=O.getPrototypeOf(Uint8Array.prototype);
+  function typedReceiver(value) {
+    if(!ArrayBuffer.isView(value)||value instanceof DataView) throw new TypeError('Expected typed array');
+    return value;
+  }
+  install(typedArrayPrototype,'at',function(i){return at.call(typedReceiver(this),i);});
+  install(typedArrayPrototype,'findLast',function(p,t){return findLast.call(typedReceiver(this),p,t,false);});
+  install(typedArrayPrototype,'findLastIndex',function(p,t){return findLast.call(typedReceiver(this),p,t,true);});
+  // Set operations follow the set-like protocol, not the iterable protocol.
+  var setHas=Set.prototype.has, setAdd=Set.prototype.add, setDelete=Set.prototype.delete;
+  var setKeys=Set.prototype.keys, setSize=O.getOwnPropertyDescriptor(Set.prototype,'size').get;
+  function setRecord(value){
+    var o=obj(value),raw=+o.size;
+    if(raw!==raw)throw new TypeError('Invalid set-like size');
+    var n=integer(raw);
+    if(n<0)throw new RangeError('Negative size');
+    var h=o.has,k=o.keys;
+    if(typeof h!=='function'||typeof k!=='function')throw new TypeError('Invalid set-like object');
+    return {o:o,n:n,h:h,k:k};
+  }
+  function eachKey(record,callback){
+    var it=record.k.call(record.o);
+    if(it===null||typeof it!=='object'&&typeof it!=='function')throw new TypeError('Invalid iterator');
+    var iterable={};
+    iterable[Symbol.iterator]=function(){return it;};
+    for(var key of iterable)if(callback(key)===false)return false;
+    return true;
+  }
+  function cloneSet(value){var r=new Set();for(var v of setKeys.call(value))setAdd.call(r,v);return r;}
+  install(Set.prototype,'union',function(other){
+    setSize.call(this);var b=setRecord(other),r=cloneSet(this);
+    eachKey(b,function(v){setAdd.call(r,v);});return r;
+  });
+  install(Set.prototype,'intersection',function(other){
+    var size=setSize.call(this),b=setRecord(other),r=new Set(),a=this;
+    if(size<=b.n){for(var v of setKeys.call(a))if(b.h.call(b.o,v))setAdd.call(r,v);}
+    else eachKey(b,function(v){if(setHas.call(a,v))setAdd.call(r,v);});
+    return r;
+  });
+  install(Set.prototype,'difference',function(other){
+    var size=setSize.call(this),b=setRecord(other),r=cloneSet(this);
+    if(size<=b.n){for(var v of setKeys.call(r))if(b.h.call(b.o,v))setDelete.call(r,v);}
+    else eachKey(b,function(v){setDelete.call(r,v);});
+    return r;
+  });
+  install(Set.prototype,'symmetricDifference',function(other){
+    setSize.call(this);var a=this,b=setRecord(other),r=cloneSet(a);
+    eachKey(b,function(v){if(setHas.call(a,v))setDelete.call(r,v);else setAdd.call(r,v);});return r;
+  });
+  install(Set.prototype,'isSubsetOf',function(other){
+    var n=setSize.call(this),b=setRecord(other);
+    if(n>b.n)return false;
+    for(var v of setKeys.call(this))if(!b.h.call(b.o,v))return false;
+    return true;
+  });
+  install(Set.prototype,'isSupersetOf',function(other){
+    var a=this,n=setSize.call(a),b=setRecord(other);
+    if(n<b.n)return false;
+    return eachKey(b,function(v){return setHas.call(a,v);});
+  });
+  install(Set.prototype,'isDisjointFrom',function(other){
+    var a=this,n=setSize.call(a),b=setRecord(other);
+    if(n<=b.n){for(var v of setKeys.call(a))if(b.h.call(b.o,v))return false;return true;}
+    return eachKey(b,function(v){return !setHas.call(a,v);});
   });
   // Non-sensitive local diagnostics, no messages or data sent to the host app.
   if(ZW_CONFIG.diagnostics) console.info('[ZrazeWebFix] Applied '+applied.length+' compatibility helpers.');
