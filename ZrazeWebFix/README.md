@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.15 Beta
+# ZrazeWebFix 0.5.16 Beta
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -75,3 +75,7 @@ Removes experimental search page styling, its settings, diagnostics and renderin
 ## 0.5.15
 
 Adds an experimental fullscreen action for the currently visible HTTP(S) WKWebView, preserving the existing view, data store, history and navigation delegate. A small exit control shows the current origin; the original parent and compatible constraints are restored when exiting. Unsupported host layouts are rejected. The Home Screen action copies only the site origin locally, without query, fragment or private path, and explains Safari's supported shortcut flow. On iOS 15, standalone launch requires website support and does not automatically inherit this tweak. Existing JavaScript compatibility is unchanged. Device acceptance: enter and exit, rotate, follow links, open and close host dialogs, verify session and back history, and test restoration on iPhone and iPad. No device test is claimed.
+
+## 0.5.16
+
+The existing web view now fills the controller bounds, including the former top and bottom safe-area strips. Original automatic scroll inset behavior is restored on exit; the exit control remains in the safe area and displays the page origin. Optional exact-host automatic fullscreen is available only in the Google app, for a visible foreground HTTPS view, excluding known authentication/payment routes. An experimental Google deep-link shortcut can be copied into Apple's Shortcuts app; Google does not document this scheme and it may not work on some app versions. No URL is read from the clipboard or collected automatically. Test edge layout, rotation, keyboard, navigation, host dialogs, exit restoration, per-host opt-in, and shortcut support on actual iOS before relying on the feature. Compatibility JavaScript unchanged.
