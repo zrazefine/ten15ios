@@ -1,4 +1,4 @@
-name: Build ZrazeWebFix 0.5.14 beta
+name: Build ZrazeWebFix 0.5.15 beta
 on:
   workflow_dispatch:
   push:
@@ -6,7 +6,7 @@ on:
     paths:
       - 'ZrazeWebFix/BUILD_REQUEST'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: macos-latest
@@ -60,9 +60,19 @@ jobs:
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.5.14-beta
+          name: ZrazeWebFix-0.5.15-beta
           path: |
             ZrazeWebFix/output/ZrazeWebFix.dylib
             ZrazeWebFix/output/Popover-LICENSE.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Publish direct beta download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ZrazeWebFix/output
+          cp ZrazeWebFix.dylib ZrazeWebFix-0.5.15.dylib
+          gh release create zrazewebfix-0.5.15 ZrazeWebFix-0.5.15.dylib Popover-LICENSE.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "ZrazeWebFix 0.5.15 Beta" --notes "Experimental fullscreen for an existing WKWebView. Home Screen guidance via Safari. Compatibility scripts unchanged. Device testing pending."
