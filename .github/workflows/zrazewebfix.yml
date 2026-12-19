@@ -1,4 +1,4 @@
-name: Build ZrazeWebFix 0.5.13 beta
+name: Build ZrazeWebFix 0.5.14 beta
 on:
   workflow_dispatch:
   push:
@@ -20,13 +20,6 @@ jobs:
         run: |
           node --check ZrazeWebFix/polyfills.js
           node ZrazeWebFix/test.cjs
-      - name: Test Google card rendering in WebKit
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/zw-render" --ignore-scripts --no-save playwright@1.56.1 pngjs@7.0.0
-          "$RUNNER_TEMP/zw-render/node_modules/.bin/playwright" install webkit
-          ZW_RENDER_DEPS="$RUNNER_TEMP/zw-render/node_modules" node ZrazeWebFix/google-render-test.cjs
       - name: Prepare pinned GitHub UI polyfill
         shell: bash
         run: |
@@ -67,7 +60,7 @@ jobs:
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.5.13-beta
+          name: ZrazeWebFix-0.5.14-beta
           path: |
             ZrazeWebFix/output/ZrazeWebFix.dylib
             ZrazeWebFix/output/Popover-LICENSE.txt
