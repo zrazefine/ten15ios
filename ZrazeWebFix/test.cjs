@@ -232,7 +232,7 @@ function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=
   let ready=!late;
   const head={appendChild(n){nodes.push(n);}};
   const document={head:late?null:head,readyState:late?'loading':'complete',
-    querySelectorAll(){return ready?[{},{}]:[];},getElementById(id){return nodes.find(n=>n.id===id);},
+    contentType:'text/html',body:{},querySelectorAll(selector){if(!ready)return [];if(selector==='h2,h3,[role="heading"]')return [{parentElement:{tagName:'A',parentElement:{tagName:'DIV'}},closest(){return {};}}];if(selector==='iframe'||selector==='#rso')return [];return [{},{}];},getElementById(id){return nodes.find(n=>n.id===id);},
     createElement(tag){return {tag,style:{}};},addEventListener(n,fn){listeners[n]=fn;}};
   const window={};
   const ctx=vm.createContext({URL:class extends URL {},console,window,document,
@@ -243,7 +243,16 @@ function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=
 }
 const googleLook=googleAppearanceFixture('www.google.com');
 assert.equal(googleLook.nodes.length,1);
-assert.equal(googleLook.window.__ZWGoogleAppearanceV2().matches,2);
+const structure=googleLook.window.__ZWGoogleAppearanceV2();
+assert.equal(structure.matches,2);
+assert.equal(structure.kind,'html');
+assert.equal(structure.linked,1);
+assert.equal(structure.parents.A,1);
+assert.equal(structure.grandparents.DIV,1);
+assert.equal(structure.rso,0);
+assert.equal(structure.frames,0);
+assert.ok(!JSON.stringify(structure).includes('href'));
+assert.equal(googleAppearanceFixture('github.com').window.__ZWGoogleAppearanceV2,undefined);
 assert.equal(googleAppearanceFixture('google.ru','/search',[],[],false,false).nodes.length,0);
 assert.ok(googleLook.nodes[0].textContent.includes('#rso .g'));
 assert.ok(!googleLook.nodes[0].textContent.includes('display:none'));
