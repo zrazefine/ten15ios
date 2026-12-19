@@ -363,6 +363,33 @@
     }
   }
   if(ZW_CONFIG.diagnostics && profile)console.info('[ZrazeWebFix] Profile: '+profile+(!groupEnabled('profiles')||disabledProfiles.indexOf(host)>=0?' (disabled)':''));
-  // Non-sensitive local diagnostics, no messages or data sent to the host app.
-  if(ZW_CONFIG.diagnostics) console.info('[ZrazeWebFix] Applied '+applied.length+' compatibility helpers.');
+  // Opt-in diagnostics. No URLs, error messages, stack traces, DOM text,
+  // user input, or network activity is recorded or transmitted.
+  if(ZW_CONFIG.diagnostics && typeof window!=='undefined'){
+    var counters={script:0,resource:0,rejection:0};
+    var reportKey='__ZrazeWebFixLocalReportV1';
+    if(!(reportKey in window)){
+      var patches=applied.slice(0,128);
+      var profileActive=!!profile && groupEnabled('profiles') && disabledProfiles.indexOf(host)<0;
+      var increment=function(key){counters[key]=Math.min(9999,counters[key]+1);};
+      try{
+        O.defineProperty(window,reportKey,{
+          configurable:false,enumerable:false,writable:false,
+          value:function(){
+            return {version:1,profile:profileActive?profile:null,patches:patches.slice(),
+              errors:{script:counters.script,resource:counters.resource,rejection:counters.rejection}};
+          }
+        });
+        if(typeof window.addEventListener==='function'){
+          window.addEventListener('error',function(event){
+            // Distinguish resource and script failures without retaining event contents.
+            increment(event.target===window?'script':'resource');
+          },true);
+          window.addEventListener('unhandledrejection',function(){increment('rejection');},false);
+        }
+      }catch(_){}
+    }
+    if(typeof console!=='undefined'&&typeof console.info==='function')
+      console.info('[ZrazeWebFix] Applied '+applied.length+' compatibility helpers.');
+  }
 })();
