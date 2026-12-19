@@ -17,7 +17,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey;
-static NSString *const ZWVersion=@"0.5.0";
+static NSString *const ZWVersion=@"0.5.1";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -417,6 +417,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         }
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
     }else if(page==2){
+        [r addObject:ZWRow(@"injection",L(@"Проверка внедрения",@"Injection check"),L(@"Проверка исполнения скрипта в странице",@"Check script execution in the page"),@"action",NO)];
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
         [r addObject:ZWRow(@"report",L(@"Применённые исправления",@"Applied patches"),L(@"Локальный отчёт текущей страницы",@"Local report for the current page"),@"action",NO)];
         [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Названия исправлений и счётчики ошибок",@"Patch names and error counts"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
@@ -519,6 +520,20 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [weakSelf showMessage:L(@"Локальная диагностика",@"Local diagnostics") message:message];
     }];
 }
+- (void)injectionCheck {
+    WKWebView *view=self.webView;
+    if(!view){[self showMessage:L(@"Внедрение",@"Injection") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
+    __weak typeof(self) weakSelf=self;
+    NSString *js=@"(function(){try{var f=window.__ZrazeWebFixStateV2;if(typeof f!=='function')return 'missing';var s=f();return s&&s.complete?'complete':'partial';}catch(e){return 'missing';}})()";
+    [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
+        NSString *message;
+        if(!Enabled())message=L(@"Исправления отключены.",@"Compatibility is disabled.");
+        else if(!error&&[result isEqual:@"complete"])message=L(@"Скрипт выполнился в текущей странице. Это не гарантирует работу сайта.",@"Script executed in this page. This does not guarantee website compatibility.");
+        else if(!error&&[result isEqual:@"partial"])message=L(@"Скрипт запустился, но не завершился.",@"Script started but did not complete.");
+        else message=L(@"Выполнение не подтверждено. Перезагрузите страницу. Некоторые страницы не поддерживаются.",@"Execution not confirmed. Reload the page. Some pages are unsupported.");
+        [weakSelf showMessage:L(@"Внедрение",@"Injection") message:message];
+    }];
+}
 - (void)test {
     WKWebView *view=self.webView;
     if(!view){[self showMessage:L(@"Диагностика",@"Diagnostics") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
@@ -532,6 +547,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
+    if([key isEqualToString:@"injection"]){[self injectionCheck];return;}
     if([key isEqualToString:@"test"]){[self test];return;}
     if([key isEqualToString:@"recover"]){
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Восстановить исправления?",@"Restore compatibility?") message:L(@"Защита сработала после повторных незавершённых установок. Это не обязательно означает сбой твика. Перезапустите приложение после восстановления.",@"Recovery was triggered after repeated interrupted installations. This does not necessarily mean the tweak caused a crash. Restart the app after restoring.") preferredStyle:UIAlertControllerStyleAlert];
@@ -640,6 +656,29 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     [p presentViewController:nav animated:YES completion:nil];
 }
 @end
+static void InstallScript(WKUserContentController *controller) {
+    if(!controller||!NSThread.isMainThread||!Enabled())return;
+    WKUserScript *existing=objc_getAssociatedObject(controller,&ScriptKey);
+    if(existing){
+        for(WKUserScript *registered in controller.userScripts){
+            if(registered==existing||[registered.source isEqualToString:existing.source])return;
+        }
+    }
+    if(!BeginInstallation())return;
+    BOOL success=NO;
+    @try {
+        NSString *source=ScriptSource();
+        if(source){
+            WKUserScript *script=[[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES inContentWorld:WKContentWorld.pageWorld];
+            [controller addUserScript:script];
+            objc_setAssociatedObject(controller,&ScriptKey,script,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            success=YES;
+        }
+    } @catch (__unused NSException *exception) {
+    } @finally {
+        EndInstallation(success);
+    }
+}
 static void Setup(WKWebView *view) {
     if (!view) return;
     if(!NSThread.isMainThread){
@@ -661,24 +700,7 @@ static void Setup(WKWebView *view) {
     }
     if(!Enabled())return;
     CheckPolicy(NO,nil);
-    WKUserContentController *controller=view.configuration.userContentController;
-    if (!controller)return;
-    if(objc_getAssociatedObject(controller,&ScriptKey)){InstallModeHook(view.navigationDelegate);return;}
-    if(!BeginInstallation())return;
-    BOOL success=NO;
-    @try {
-        NSString *source=ScriptSource();
-        if(source){
-            WKUserScript *script=[[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
-            [controller addUserScript:script];
-            objc_setAssociatedObject(controller,&ScriptKey,script,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            success=YES;
-        }
-    } @catch (__unused NSException *exception) {
-        // Do not catch unrelated host errors or record exception contents.
-    } @finally {
-        EndInstallation(success);
-    }
+    InstallScript(view.configuration.userContentController);
     if(Enabled())InstallModeHook(view.navigationDelegate);
     } @finally {
         objc_setAssociatedObject(view,&SetupBusyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -689,8 +711,13 @@ static void Setup(WKWebView *view) {
 - (instancetype)zw_initWithCoder:(NSCoder *)coder __attribute__((objc_method_family(init)));
 - (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate;
 - (void)zw_didMoveToWindow;
+- (WKNavigation *)zw_loadRequest:(NSURLRequest *)request;
 @end
 @implementation WKWebView (ZWCompat)
+- (WKNavigation *)zw_loadRequest:(NSURLRequest *)request {
+    if(NSThread.isMainThread&&Enabled())InstallScript(self.configuration.userContentController);
+    return [self zw_loadRequest:request];
+}
 - (void)zw_didMoveToWindow {
     [self zw_didMoveToWindow];
     if(self.window&&!objc_getAssociatedObject(self,&GestureKey))Setup(self);
@@ -700,6 +727,7 @@ static void Setup(WKWebView *view) {
     [self zw_setNavigationDelegate:delegate];
 }
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
+    if(NSThread.isMainThread){PrepareRecovery();InstallScript(configuration.userContentController);}
     self=[self zw_initWithFrame:frame configuration:configuration]; if(self)Setup(self);return self;
 }
 - (instancetype)zw_initWithCoder:(NSCoder *)coder {
@@ -722,5 +750,6 @@ __attribute__((constructor)) static void ZWStart(void) {
         Swap(@selector(initWithCoder:),@selector(zw_initWithCoder:));
         Swap(@selector(setNavigationDelegate:),@selector(zw_setNavigationDelegate:));
         Swap(@selector(didMoveToWindow),@selector(zw_didMoveToWindow));
+        Swap(@selector(loadRequest:),@selector(zw_loadRequest:));
     }
 }
