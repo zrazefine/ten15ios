@@ -554,56 +554,53 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v5';
-    // The device report found modern blocks and #rso, but no #search.
-    // Accept either modern wrapper directly, and also the old mobile layout.
+    var styleId='zw-google-search-style-v6';
     var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
-    var marker='data-zw-google-card';
-    var cardSelector='['+marker+'="1"]';
+    var marker='data-zw-google-card',cardSelector='['+marker+'="1"]';
     var titleSelector='h3, [role="heading"]';
-    var surfaceMarker='data-zw-google-surface';
-    var surfaceSelector='['+surfaceMarker+'="1"]';
-    var edgeMarker='data-zw-google-edge';
-    var edgeSelector='['+edgeMarker+'="1"]';
-    // Match broad, plain structural backgrounds, not buttons, thumbnails,
-    // small labels or menus. Reuse Google's own surface color in both themes.
+    var surfaceMarker='data-zw-google-surface',surfaceSelector='['+surfaceMarker+'="1"]';
+    var edgeMarker='data-zw-google-edge',edgeSelector='['+edgeMarker+'="1"]';
+    var panelMarker='data-zw-google-panel',panelSelector='['+panelMarker+'="1"]';
+    var shellMarker='data-zw-google-shell',shellSelector='['+shellMarker+'="1"]';
+    function clearGoogleMarkers(marker,selector){
+      var list=document.querySelectorAll(selector);
+      for(var i=0;i<Math.min(1000,list.length);i++)if(list[i].removeAttribute)list[i].removeAttribute(marker);
+    }
+    // Style the actual native panel, not a second painted shell around it.
     function unifyGoogleSurface(card){
-      if(typeof getComputedStyle!=='function'||!card.getBoundingClientRect||
-         !card.querySelectorAll||!card.style||!card.style.setProperty)return;
+      if(typeof getComputedStyle!=='function'||!card.getBoundingClientRect||!card.querySelectorAll)return;
       var rect=card.getBoundingClientRect();
       if(rect.width<120||rect.height<40)return;
       var nodes=card.querySelectorAll('div,article,section'),surfaces=[],best=null;
-      for(var i=0;i<Math.min(nodes.length,180);i++){
+      for(var i=0;i<Math.min(nodes.length,220);i++){
         var node=nodes[i],p=node,depth=0;
-        while(p&&p!==card&&depth<=4){p=p.parentElement;depth++;}
-        if(p!==card||depth>4||!node.getBoundingClientRect||!node.setAttribute)continue;
-        if(node.hasAttribute&&(node.hasAttribute('role')||node.hasAttribute('tabindex')||
-           node.hasAttribute('contenteditable')))continue;
+        while(p&&p!==card&&depth<=6){p=p.parentElement;depth++;}
+        if(p!==card||depth>6||!node.getBoundingClientRect||!node.setAttribute)continue;
+        if(node.hasAttribute&&(node.hasAttribute('role')||node.hasAttribute('tabindex')||node.hasAttribute('contenteditable')))continue;
         if(node.closest&&node.closest('button,a,[role="button"],[role="menu"],[role="dialog"]'))continue;
         var r=node.getBoundingClientRect(),s=getComputedStyle(node);
-        // Full-size structural wrappers may draw another rectangular border.
-        // Leave partial-height rows and their separators alone.
-        if(r.width>=rect.width*.92&&r.height>=rect.height*.90&&
-           Math.abs(r.left-rect.left)<=5&&Math.abs(r.right-rect.right)<=5&&
-           Math.abs(r.top-rect.top)<=5&&Math.abs(r.bottom-rect.bottom)<=5&&
-           s.position!=='fixed'&&s.position!=='absolute'&&s.backgroundImage==='none'){
-          node.setAttribute(edgeMarker,'1');
-        }
-        if(r.width<rect.width*.84||r.height<Math.min(100,rect.height*.5)||
-           r.left<rect.left-2||r.right>rect.right+2||r.top<rect.top-2||r.bottom>rect.bottom+2||
-           s.position==='fixed'||s.position==='absolute'||s.backgroundImage!=='none'||
-           !s.backgroundColor||s.backgroundColor==='transparent'||s.backgroundColor==='rgba(0, 0, 0, 0)')continue;
-        // Only flatten opaque RGB surfaces; preserve translucent overlays.
-        if(!/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(s.backgroundColor))continue;
-        var area=r.width*r.height;
-        var entry={node:node,color:s.backgroundColor,area:area};
+        // Ignore small or interactive surfaces and floating content.
+        if(r.width<rect.width*.84||r.height<Math.min(80,rect.height*.5)||
+           r.left<rect.left-3||r.right>rect.right+3||r.top<rect.top-3||r.bottom>rect.bottom+3||
+           s.position==='fixed'||s.position==='absolute'||s.backgroundImage!=='none')continue;
+        if(r.height>=rect.height*.85&&r.width>=rect.width*.9)node.setAttribute(edgeMarker,'1');
+        if(!/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(s.backgroundColor||''))continue;
+        var entry={node:node,color:s.backgroundColor,area:r.width*r.height,rect:r};
         surfaces.push(entry);
-        if(!best||area>best.area)best=entry;
+        // Only a near-full-height panel can replace the wrapper surface.
+        if(r.height>=rect.height*.82&&(!best||entry.area>best.area))best=entry;
       }
       if(!best)return;
-      card.style.setProperty('--zw-google-surface',best.color);
+      card.setAttribute(shellMarker,'1');
+      best.node.setAttribute(panelMarker,'1');
       for(var k=0;k<surfaces.length;k++){
-        if(surfaces[k].color===best.color)surfaces[k].node.setAttribute(surfaceMarker,'1');
+        var entry=surfaces[k];
+        if(entry.node===best.node)continue;
+        // Remove same-colored full-width duplicate layers inside the actual panel;
+        // do not flatten separate questions, buttons, images or unrelated panels.
+        if(best.node.contains&&best.node.contains(entry.node)&&entry.color===best.color&&
+           entry.rect.width>=best.rect.width*.94&&entry.rect.height>=best.rect.height*.75)
+          entry.node.setAttribute(surfaceMarker,'1');
       }
     }
     function markGoogleCards(){
@@ -614,24 +611,21 @@
           if(marked[i].removeAttribute)marked[i].removeAttribute(marker);
           if(marked[i].style&&marked[i].style.removeProperty)marked[i].style.removeProperty('--zw-google-surface');
         }
-        var surfaces=document.querySelectorAll(surfaceSelector);
-        for(var i=0;i<Math.min(1000,surfaces.length);i++){
-          if(surfaces[i].removeAttribute)surfaces[i].removeAttribute(surfaceMarker);
-        }
-        var edges=document.querySelectorAll(edgeSelector);
-        for(var i=0;i<Math.min(1000,edges.length);i++){
-          if(edges[i].removeAttribute)edges[i].removeAttribute(edgeMarker);
-        }
+        clearGoogleMarkers(surfaceMarker,surfaceSelector);
+        clearGoogleMarkers(edgeMarker,edgeSelector);
+        clearGoogleMarkers(panelMarker,panelSelector);
+        clearGoogleMarkers(shellMarker,shellSelector);
         var selected=[];
-        // Prefer the outer existing result wrapper to avoid double padding.
-        // Do not change DOM order, links, contents, labels or visibility.
+        // Preserve DOM order, links, contents and labels.
         for(var j=0;j<Math.min(500,candidates.length);j++){
           var el=candidates[j];
           if(!el||!el.querySelector||!el.setAttribute||!el.querySelector('a[href]')||!el.querySelector(titleSelector))continue;
           if(selected.some(function(p){return p.contains(el);}))continue;
-          el.setAttribute(marker,'1');selected.push(el);
+          selected.push(el);
         }
+        // Measure the native layout before applying the outer card CSS.
         selected.forEach(function(el){try{unifyGoogleSurface(el);}catch(_){}});
+        selected.forEach(function(el){el.setAttribute(marker,'1');});
       }catch(_){}
     }
     var googleStyle=function(){
@@ -640,13 +634,12 @@
         if(!document.getElementById(styleId)){
           var style=document.createElement('style');style.id=styleId;
           style.textContent=[
-            cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;background-clip:padding-box!important;overflow:hidden!important;background-color:var(--zw-google-surface,rgba(128,128,128,.055))!important;}',
+            cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:0!important;box-shadow:none!important;box-sizing:border-box!important;background-clip:padding-box!important;}',
+            cardSelector+shellSelector+' {background:transparent!important;overflow:visible!important;}',
+            cardSelector+':not('+shellSelector+') {background-color:rgba(128,128,128,.055);}',
+            cardSelector+' '+panelSelector+' {border-radius:14px!important;border:0!important;box-shadow:none!important;background-clip:padding-box!important;}',
             cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:inherit!important;}',
-            cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:inherit!important;background-clip:padding-box!important;}',
-            cardSelector+' > div:not([role]):not([tabindex]) {border-radius:inherit!important;}',
-            // Do not clip keyboard focus rings or opened floating menus.
-            cardSelector+':focus-within {overflow:visible!important;}',
-            cardSelector+':has([aria-haspopup][aria-expanded="true"]),'+cardSelector+':has([role="menu"]),'+cardSelector+':has([role="dialog"]) {overflow:visible!important;}',
+            cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:14px!important;background-clip:padding-box!important;}',
             cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
             cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
             cardSelector+' a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
