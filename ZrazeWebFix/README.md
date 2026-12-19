@@ -91,3 +91,7 @@ Google appearance uses a single native rounded result panel rather than painting
 ## 0.5.11
 
 Google special result modules (related questions and overview-like cards) receive the same corner treatment as ordinary results. Clip native panel and wrapper corners when no popup is visibly open. Ordinary expanded questions retain rounding, while actual opened menus are allowed overflow. Adds a synthetic WebKit screenshot pixel test and interaction checks; this is not a test of live Google on an iOS device. Other site profiles remain unchanged.
+
+## 0.5.12
+
+Google cards use one sampled native background across the complete card, including the bottom edge of shorter nested content panels. Structural backgrounds are flattened selectively, with no synthetic translucent fallback and no additional border. Consistent result spacing. Regression fixtures now reproduce mismatched shell colors and test corner and top/bottom pixel colors. Device rendering is not yet verified. Other site profiles unchanged.
