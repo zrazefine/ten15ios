@@ -4,3 +4,5 @@ User-authorized build request.
 Retry after CoreGraphics linker fix.
 
 Retry after lipo verification syntax fix.
+
+Build 0.5.1: early page-world injection and missing APIs.
