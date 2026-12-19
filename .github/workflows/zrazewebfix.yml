@@ -1,4 +1,4 @@
-name: Build ZrazeWebFix 0.5.1 beta
+name: Build ZrazeWebFix 0.5.2 beta
 on:
   workflow_dispatch:
   push:
@@ -20,6 +20,16 @@ jobs:
         run: |
           node --check ZrazeWebFix/polyfills.js
           node ZrazeWebFix/test.cjs
+      - name: Prepare pinned GitHub UI polyfill
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ZrazeWebFix
+          mkdir -p vendor
+          npm pack @oddbird/popover-polyfill@0.7.2 --ignore-scripts --pack-destination vendor
+          tar -xzf vendor/oddbird-popover-polyfill-0.7.2.tgz -C vendor
+          test -s vendor/package/dist/popover.iife.min.js
+          node --check vendor/package/dist/popover.iife.min.js
       - name: Build universal iOS dynamic library
         shell: bash
         run: |
@@ -29,8 +39,12 @@ jobs:
           from pathlib import Path
           data=Path('polyfills.js').read_bytes()
           Path('ZWScript.h').write_text('static const unsigned char zw_script_bytes[] = {'+','.join(map(str,data))+'};\nstatic const unsigned long zw_script_length = sizeof(zw_script_bytes);\n')
+          ui=Path('vendor/package/dist/popover.iife.min.js').read_bytes()
+          with Path('ZWScript.h').open('a') as f:
+              f.write('static const unsigned char zw_github_ui_bytes[] = {'+','.join(map(str,ui))+'};\nstatic const unsigned long zw_github_ui_length = sizeof(zw_github_ui_bytes);\n')
           PY
           mkdir -p output
+          find vendor/package -maxdepth 1 -iname 'license*' -exec cp {} output/Popover-LICENSE.txt \;
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcrun --sdk iphoneos clang -arch arm64 -arch arm64e \
             -isysroot "$SDK" -miphoneos-version-min=15.0 \
@@ -46,7 +60,9 @@ jobs:
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.5.1-beta
-          path: ZrazeWebFix/output/ZrazeWebFix.dylib
+          name: ZrazeWebFix-0.5.2-beta
+          path: |
+            ZrazeWebFix/output/ZrazeWebFix.dylib
+            ZrazeWebFix/output/Popover-LICENSE.txt
           if-no-files-found: error
           retention-days: 7
