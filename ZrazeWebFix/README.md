@@ -5,7 +5,8 @@ Initial compatibility prototype for iOS 15+ WKWebView-based apps. The source is 
 - Three-finger triple tap: menu with enable/disable, exact-host exclusions, capability test, diagnostic count in the JavaScript console, language and reset.
 - Settings are per app; fully restart the app to apply.
 - No remote scripts, credentials, cookies, external proxy or native JavaScript bridge. Does not disable TLS, origin isolation or authentication.
-- Not yet device-tested. Browser-specific patches, site-specific fixes, CSS/multimedia fixes, user-agent selection, automatic recovery and verified patch updates are not implemented. A site may still fail because unsupported syntax, CSS, networking or native media features cannot be restored by these helpers.
+- Local JavaScript coverage includes modern array, set, string, URL and Promise methods. Web API coverage includes native-backed body bytes readers, URLSearchParams.size, AbortSignal.throwIfAborted (only when native abort reasons exist), and CSS.escape. CSSOM aliases are conditional and only affect direct JavaScript style properties where a native prefixed equivalent is available; authored stylesheets are not rewritten.
+- Not yet device-tested. Browser-specific patches, site-specific fixes, broader CSS/multimedia fixes, user-agent selection, automatic recovery and verified patch updates are not implemented. A site may still fail because unsupported syntax, CSS, networking or native media features cannot be restored by these helpers.
 - Build with the dedicated GitHub Actions workflow on macOS using the iPhoneOS SDK; output is an ad-hoc-signed experimental dylib for arm64/arm64e. Host application support and signing/injection must be validated on the actual device.
 
-Smoke tests: `node ZrazeWebFix/test.cjs`. These test helpers, not WebKit integration.
+Smoke tests: `node ZrazeWebFix/test.cjs`. These test helpers, including mock Web APIs and CSSOM, not WebKit integration. The workflow is intentionally manual-only during development; do not start a build until the implementation is ready.
