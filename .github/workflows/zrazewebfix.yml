@@ -1,4 +1,4 @@
-name: Build ZrazeWebFix 0.5.17 beta
+name: Build ZrazeWebFix 0.5.18 beta
 on:
   workflow_dispatch:
   push:
@@ -60,7 +60,7 @@ jobs:
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.5.17-beta
+          name: ZrazeWebFix-0.5.18-beta
           path: |
             ZrazeWebFix/output/ZrazeWebFix.dylib
             ZrazeWebFix/output/Popover-LICENSE.txt
@@ -74,5 +74,5 @@ jobs:
         run: |
           set -euo pipefail
           cd ZrazeWebFix/output
-          cp ZrazeWebFix.dylib ZrazeWebFix-0.5.17.dylib
-          gh release create zrazewebfix-0.5.17 ZrazeWebFix-0.5.17.dylib Popover-LICENSE.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "ZrazeWebFix 0.5.17 Beta" --notes "Clean fullscreen with safe top spacing, gesture menu exit, and simplified Shortcuts setup. Experimental Google link support; device testing pending."
+          cp ZrazeWebFix.dylib ZrazeWebFix-0.5.18.dylib
+          gh release create zrazewebfix-0.5.18 ZrazeWebFix-0.5.18.dylib Popover-LICENSE.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "ZrazeWebFix 0.5.18 Beta" --notes "Adaptive clipped fullscreen viewport with safe top and bottom layout. Gesture exit and shortcut setup unchanged. Device testing pending."
