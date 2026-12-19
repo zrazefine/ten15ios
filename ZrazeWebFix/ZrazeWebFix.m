@@ -19,7 +19,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.6";
+static NSString *const ZWVersion=@"0.5.7";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -604,10 +604,10 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
             NSString *kind=[@[@"html",@"text",@"other"] containsObject:d[@"kind"]?:@""]?d[@"kind"]:@"?";
             NSString *ready=[@[@"complete",@"interactive",@"loading"] containsObject:d[@"ready"]?:@""]?d[@"ready"]:@"?";
             message=[NSString stringWithFormat:
-                @"%@: %@ / %@\n%@: %@ / CSSOM %@\n%@: %ld\n#rso: %ld · #search: %ld · #main: %ld\nmain/role: %ld · body: %@\nh2: %ld · h3: %ld · role: %ld\n%@: %ld / %ld\n%@: %ld / %ld\niframe: %ld\n%@: %@\n%@: %@",
+                @"%@: %@ / %@\n%@: %@ / CSSOM %@\n%@: %ld / %ld\n#rso: %ld · #search: %ld · #main: %ld\nmain/role: %ld · body: %@\nh2: %ld · h3: %ld · role: %ld\n%@: %ld / %ld\n%@: %ld / %ld\niframe: %ld\n%@: %@\n%@: %@",
                 L(@"Документ",@"Document"),kind,ready,
                 L(@"Стили",@"Stylesheet"),flag(@"installed")?@"✓":@"—",flag(@"styleSheet")?@"✓":@"—",
-                L(@"Найдено блоков",@"Matched result blocks"),(long)count(@"matches"),
+                L(@"Оформлено блоков",@"Styled result blocks"),(long)count(@"matches"),(long)count(@"candidates"),
                 (long)count(@"rso"),(long)count(@"search"),(long)count(@"main"),
                 (long)count(@"semanticMain"),flag(@"body")?@"✓":@"—",
                 (long)count(@"h2"),(long)count(@"h3"),(long)count(@"roles"),
