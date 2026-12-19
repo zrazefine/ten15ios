@@ -1,6 +1,10 @@
-name: Build ZrazeWebFix (experimental)
+name: Build ZrazeWebFix 0.5.0 beta
 on:
   workflow_dispatch:
+  push:
+    branches: [zrazewebfix]
+    paths:
+      - 'ZrazeWebFix/BUILD_REQUEST'
 permissions:
   contents: read
 jobs:
@@ -9,8 +13,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Test JavaScript
-        run: node ZrazeWebFix/test.cjs
+        run: |
+          node --check ZrazeWebFix/polyfills.js
+          node ZrazeWebFix/test.cjs
       - name: Build universal iOS dynamic library
         shell: bash
         run: |
@@ -26,17 +35,18 @@ jobs:
           xcrun --sdk iphoneos clang -arch arm64 -arch arm64e \
             -isysroot "$SDK" -miphoneos-version-min=15.0 \
             -fobjc-arc -fblocks -O2 -dynamiclib \
-            -framework Foundation -framework UIKit -framework WebKit \
+            -framework Foundation -framework CoreFoundation -framework UIKit -framework WebKit \
             -Wl,-install_name,@rpath/ZrazeWebFix.dylib \
             ZrazeWebFix.m -o output/ZrazeWebFix.dylib
           codesign --force --sign - output/ZrazeWebFix.dylib
+          xcrun lipo -verify_arch arm64 arm64e output/ZrazeWebFix.dylib
           xcrun lipo -archs output/ZrazeWebFix.dylib
           xcrun otool -L output/ZrazeWebFix.dylib
           codesign --verify output/ZrazeWebFix.dylib
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.1-experimental
+          name: ZrazeWebFix-0.5.0-beta
           path: ZrazeWebFix/output/ZrazeWebFix.dylib
           if-no-files-found: error
           retention-days: 7
