@@ -8,7 +8,6 @@
 static NSString *const EnabledKey = @"org.zrazefine.webfix.enabled";
 static NSString *const BlockedKey = @"org.zrazefine.webfix.blocked";
 static NSString *const DiagnosticsKey = @"org.zrazefine.webfix.diagnostics";
-static NSString *const GoogleLookKey=@"org.zrazefine.webfix.googleLook";
 static NSString *const ChatStreamsKey=@"org.zrazefine.webfix.chatStreams";
 static NSString *const DisabledProfilesKey = @"org.zrazefine.webfix.disabledProfiles";
 static NSString *const DisabledGroupsKey = @"org.zrazefine.webfix.disabledGroups";
@@ -19,7 +18,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.13";
+static NSString *const ZWVersion=@"0.5.14";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -333,7 +332,6 @@ static void CheckPolicy(BOOL manual,void (^done)(NSString *)){
 static NSString *ScriptSource(void) {
     NSDictionary *config = @{@"enabled":@(Enabled()), @"blocked":Blocked(),
         @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey]),
-        @"googleLook":@([Defaults() objectForKey:GoogleLookKey]==nil||[Defaults() boolForKey:GoogleLookKey]),
         @"chatStreams":@([Defaults() boolForKey:ChatStreamsKey]), @"disabledProfiles":MergeDisabled(DisabledProfiles(),ActivePolicy()[@"disabledProfiles"]), @"disabledGroups":MergeDisabled(DisabledGroups(),ActivePolicy()[@"disabledGroups"])};
     NSData *json = [NSJSONSerialization dataWithJSONObject:config options:0 error:nil];
     NSString *settings = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
@@ -426,7 +424,6 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if(page==0){
         [r addObject:ZWRow(@"enabled",L(@"Исправления",@"Compatibility"),RecoveryActive()?L(@"Защитный режим после незавершённых установок",@"Recovery mode after interrupted installations"):L(@"Отключение — безопасный режим",@"Off = safe mode"),@"switch",Enabled())];
         if(RecoveryActive())[r addObject:ZWRow(@"recover",L(@"Восстановить исправления",@"Restore compatibility"),L(@"Сброс защиты после проверки",@"Reset recovery after review"),@"action",NO)];
-        [r addObject:ZWRow(@"googleLook",L(@"Оформление Google",@"Google appearance"),L(@"Только веб-выдача Google",@"Google web search only"),@"switch",[Defaults() objectForKey:GoogleLookKey]==nil||[Defaults() boolForKey:GoogleLookKey])];
         [r addObject:ZWRow(@"chatStreams",L(@"Потоки ChatGPT — эксперимент",@"ChatGPT streams — experimental"),L(@"По умолчанию выключено; не влияет на вход",@"Off by default; does not affect login"),@"switch",[Defaults() boolForKey:ChatStreamsKey])];
         NSArray *groups=@[
             @[@"javascript",@"JavaScript",L(@"Современные функции языка",@"Modern language methods")],
@@ -443,7 +440,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         if(self.host.length){
             [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
             BOOL remote=[ActivePolicy()[@"disabledProfiles"] containsObject:self.host];
-            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Профиль сайта и оформление; общие исправления не затрагиваются",@"Site profile and appearance; universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
+            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
             if(ModeHostAllowed(self.host)){
                 NSString *mode=SiteMode(self.host);
                 NSString *name=[mode isEqualToString:@"desktop"]?L(@"Настольная",@"Desktop"):[mode isEqualToString:@"mobile"]?L(@"Мобильная",@"Mobile"):L(@"Как в приложении",@"App default");
@@ -456,7 +453,6 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
     }else if(page==2){
         [r addObject:ZWRow(@"httpStatus",L(@"HTTP-ответ",@"HTTP response"),L(@"Последний доступный ответ главной страницы",@"Last observed main-page response"),@"action",NO)];
-        [r addObject:ZWRow(@"googleCheck",L(@"Структура выдачи Google",@"Google result structure"),L(@"Локальные счётчики разметки без текста страницы",@"Local structure counts without page text"),@"action",NO)];
         [r addObject:ZWRow(@"streams",L(@"Проверка потоков ChatGPT",@"ChatGPT stream test"),L(@"Локальная проверка без сетевых запросов",@"Local test without network requests"),@"action",NO)];
         [r addObject:ZWRow(@"injection",L(@"Проверка внедрения",@"Injection check"),L(@"Проверка исполнения скрипта в странице",@"Check script execution in the page"),@"action",NO)];
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
@@ -512,7 +508,6 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         __weak typeof(self) weakSelf=self;
         if(sender.on)CheckPolicy(NO,^(NSString *status){if([status isEqualToString:@"updated"]){weakSelf.changed=YES;[weakSelf refresh];}});
     }
-    else if([key isEqualToString:@"googleLook"])[Defaults() setBool:sender.on forKey:GoogleLookKey];
     else if([key isEqualToString:@"chatStreams"])[Defaults() setBool:sender.on forKey:ChatStreamsKey];
     else if([key isEqualToString:@"log"])[Defaults() setBool:sender.on forKey:DiagnosticsKey];
     else if([key isEqualToString:@"site"])SetMember(BlockedKey,self.host,!sender.on);
@@ -581,43 +576,6 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [weakSelf showMessage:L(@"HTTP-ответ",@"HTTP response") message:message];
     }];
 }
-- (void)googleAppearanceCheck {
-    WKWebView *view=self.webView;
-    if(!view){[self showMessage:L(@"Google",@"Google") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
-    __weak typeof(self) weakSelf=self;
-    NSString *js=@"(function(){try{var f=window.__ZWGoogleAppearanceV2;return typeof f==='function'?f():null;}catch(e){return null;}})()";
-    [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
-        NSString *message;
-        if(!error&&[result isKindOfClass:NSDictionary.class]){
-            NSDictionary *d=result;
-            NSInteger (^count)(NSString *)=^NSInteger(NSString *key){id v=d[key];return [v isKindOfClass:NSNumber.class]?MAX(0,MIN(999,[v integerValue])):0;};
-            BOOL (^flag)(NSString *)=^BOOL(NSString *key){id v=d[key];return [v isKindOfClass:NSNumber.class]&&[v boolValue];};
-            NSString *(^tags)(NSString *)=^NSString *(NSString *key){
-                NSDictionary *v=[d[key] isKindOfClass:NSDictionary.class]?d[key]:@{};
-                NSMutableArray *parts=[NSMutableArray array];
-                for(NSString *tag in @[@"A",@"DIV",@"SPAN",@"SECTION",@"ARTICLE",@"LI",@"MAIN",@"TD",@"OTHER"]){
-                    id n=v[tag];if([n isKindOfClass:NSNumber.class]&&[n integerValue]>0)
-                        [parts addObject:[NSString stringWithFormat:@"%@:%ld",tag,(long)MIN(200,[n integerValue])]];
-                }
-                return parts.count?[parts componentsJoinedByString:@" "]:@"—";
-            };
-            NSString *kind=[@[@"html",@"text",@"other"] containsObject:d[@"kind"]?:@""]?d[@"kind"]:@"?";
-            NSString *ready=[@[@"complete",@"interactive",@"loading"] containsObject:d[@"ready"]?:@""]?d[@"ready"]:@"?";
-            message=[NSString stringWithFormat:
-                @"%@: %@ / %@\n%@: %@ / CSSOM %@\n%@: %ld / %ld\n#rso: %ld · #search: %ld · #main: %ld\nmain/role: %ld · body: %@\nh2: %ld · h3: %ld · role: %ld\n%@: %ld / %ld\n%@: %ld / %ld\niframe: %ld\n%@: %@\n%@: %@",
-                L(@"Документ",@"Document"),kind,ready,
-                L(@"Стили",@"Stylesheet"),flag(@"installed")?@"✓":@"—",flag(@"styleSheet")?@"✓":@"—",
-                L(@"Оформлено блоков",@"Styled result blocks"),(long)count(@"matches"),(long)count(@"candidates"),
-                (long)count(@"rso"),(long)count(@"search"),(long)count(@"main"),
-                (long)count(@"semanticMain"),flag(@"body")?@"✓":@"—",
-                (long)count(@"h2"),(long)count(@"h3"),(long)count(@"roles"),
-                L(@"Ссылки / заголовки со ссылками",@"Links / linked headings"),(long)count(@"links"),(long)count(@"linked"),
-                L(@"Старые / новые блоки",@"Classic / modern blocks"),(long)count(@"classic"),(long)count(@"modern"),
-                (long)count(@"frames"),L(@"Родитель",@"Parent"),tags(@"parents"),L(@"Уровень выше",@"Grandparent"),tags(@"grandparents")];
-        }else message=L(@"Профиль оформления недоступен. Проверьте внедрение и откройте веб-выдачу Google. Нативный интерфейс приложения не поддерживается.",@"Appearance profile unavailable. Check injection and open Google web results. Native app UI is not supported.");
-        [weakSelf showMessage:L(@"Структура Google",@"Google structure") message:message];
-    }];
-}
 - (void)streamCheck {
     WKWebView *view=self.webView;
     if(!view){[self showMessage:L(@"Потоки",@"Streams") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
@@ -656,7 +614,6 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
     if([key isEqualToString:@"httpStatus"]){[self httpStatus];return;}
-    if([key isEqualToString:@"googleCheck"]){[self googleAppearanceCheck];return;}
     if([key isEqualToString:@"streams"]){[self streamCheck];return;}
     if([key isEqualToString:@"injection"]){[self injectionCheck];return;}
     if([key isEqualToString:@"test"]){[self test];return;}
@@ -728,7 +685,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if([key isEqualToString:@"reset"]){
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Сбросить настройки?",@"Reset settings?") message:L(@"Все исключения и переключатели будут сброшены.",@"All exclusions and switches will be reset.") preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить",@"Reset") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){
-            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey,AutoUpdatesKey,LastCheckKey,GoogleLookKey,ChatStreamsKey])[Defaults() removeObjectForKey:k];
+            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey,AutoUpdatesKey,LastCheckKey,ChatStreamsKey])[Defaults() removeObjectForKey:k];
             ResetPolicy();ClearRecovery();
             self.changed=YES;
             NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
