@@ -296,6 +296,68 @@
       });
     }
   }
+  // Domain profiles: explicitly bounded suffix matching, no account/identity hosts.
+  // These are candidate compatibility workarounds, not verified fixes for live sites.
+  var profiles=[
+    ['Google',['google.com','google.ru','google.nl','google.co.uk','google.de','google.fr','google.jp','google.co.jp']],
+    ['GitHub',['github.com']],
+    ['ChatGPT',['chatgpt.com','chat.openai.com']],
+    ['YouTube',['youtube.com','youtu.be']],
+    ['Discord',['discord.com','discordapp.com']],
+    ['Reddit',['reddit.com']]
+  ];
+  function hostMatches(domain){return host===domain||host.slice(-(domain.length+1))==='.'+domain;}
+  var profile=null;
+  var excludedHost=/^(accounts|account|auth|login|signin|sso|payments|pay|checkout)\./.test(host);
+  if(!excludedHost){
+    for(var pi=0;pi<profiles.length;pi++){
+      if(profiles[pi][1].some(hostMatches)){profile=profiles[pi][0];break;}
+    }
+  }
+  var disabledProfiles=Array.isArray(ZW_CONFIG.disabledProfiles)?ZW_CONFIG.disabledProfiles:[];
+  if(profile && disabledProfiles.indexOf(host)<0 && typeof window!=='undefined'){
+    // Approximation only: native idle scheduling is not implementable in JS.
+    // Install both functions together, only if both are missing.
+    if(typeof window.requestIdleCallback!=='function' && typeof window.cancelIdleCallback!=='function' &&
+       typeof window.setTimeout==='function' && typeof window.clearTimeout==='function'){
+      var now=window.performance&&typeof window.performance.now==='function'?
+        function(){return window.performance.now();}:function(){return Date.now();};
+      var jobs=new Map(),sequence=0;
+      var request=function(callback,options){
+        if(typeof callback!=='function')throw new TypeError('Expected callback');
+        var timeout=options==null?undefined:options.timeout;
+        timeout=timeout===undefined?Infinity:Number(timeout);
+        timeout=timeout>=0&&isFinite(timeout)?Math.min(Math.floor(timeout),2147483647):Infinity;
+        var started=now(),id;
+        do {sequence=(sequence+1)%2147483647;id=sequence;}while(jobs.has(id));
+        var timer=window.setTimeout(function(){
+          jobs.delete(id);
+          var invoked=now(),expired=invoked-started>=timeout;
+          callback.call(undefined,{didTimeout:expired,timeRemaining:function(){
+            return expired?0:Math.max(0,8-(now()-invoked));
+          }});
+        },Math.min(16,timeout));
+        jobs.set(id,timer);return id;
+      };
+      var cancel=function(id){
+        id=Number(id);if(!jobs.has(id))return;
+        window.clearTimeout(jobs.get(id));jobs.delete(id);
+      };
+      var oldRequest=O.getOwnPropertyDescriptor(window,'requestIdleCallback');
+      var oldCancel=O.getOwnPropertyDescriptor(window,'cancelIdleCallback');
+      try{
+        O.defineProperty(window,'requestIdleCallback',{value:request,writable:true,configurable:true});
+        O.defineProperty(window,'cancelIdleCallback',{value:cancel,writable:true,configurable:true});
+        applied.push('profile.idleCallbackApproximation');
+      }catch(_){
+        try{
+          if(oldRequest)O.defineProperty(window,'requestIdleCallback',oldRequest);else delete window.requestIdleCallback;
+          if(oldCancel)O.defineProperty(window,'cancelIdleCallback',oldCancel);else delete window.cancelIdleCallback;
+        }catch(_){}
+      }
+    }
+  }
+  if(ZW_CONFIG.diagnostics && profile)console.info('[ZrazeWebFix] Profile: '+profile+(disabledProfiles.indexOf(host)>=0?' (disabled)':''));
   // Non-sensitive local diagnostics, no messages or data sent to the host app.
   if(ZW_CONFIG.diagnostics) console.info('[ZrazeWebFix] Applied '+applied.length+' compatibility helpers.');
 })();
