@@ -8,6 +8,7 @@ static NSString *const EnabledKey = @"org.zrazefine.webfix.enabled";
 static NSString *const BlockedKey = @"org.zrazefine.webfix.blocked";
 static NSString *const DiagnosticsKey = @"org.zrazefine.webfix.diagnostics";
 static NSString *const DisabledProfilesKey = @"org.zrazefine.webfix.disabledProfiles";
+static NSString *const DisabledGroupsKey = @"org.zrazefine.webfix.disabledGroups";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey;
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
@@ -20,6 +21,10 @@ static NSArray<NSString *> *DisabledProfiles(void) {
     id a=[Defaults() objectForKey:DisabledProfilesKey];
     return [a isKindOfClass:NSArray.class] ? a : @[];
 }
+static NSArray<NSString *> *DisabledGroups(void) {
+    id a=[Defaults() objectForKey:DisabledGroupsKey];
+    return [a isKindOfClass:NSArray.class] ? a : @[];
+}
 static BOOL Russian(void) {
     NSString *lang = [Defaults() stringForKey:LanguageKey];
     if ([lang isEqualToString:@"ru"]) return YES;
@@ -29,7 +34,7 @@ static BOOL Russian(void) {
 static NSString *L(NSString *ru, NSString *en) { return Russian() ? ru : en; }
 static NSString *ScriptSource(void) {
     NSDictionary *config = @{@"enabled":@(Enabled()), @"blocked":Blocked(),
-        @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey]), @"disabledProfiles":DisabledProfiles()};
+        @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey]), @"disabledProfiles":DisabledProfiles(), @"disabledGroups":DisabledGroups()};
     NSData *json = [NSJSONSerialization dataWithJSONObject:config options:0 error:nil];
     NSString *settings = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     NSString *script = [[NSString alloc] initWithBytes:zw_script_bytes length:zw_script_length encoding:NSUTF8StringEncoding];
@@ -49,81 +54,219 @@ static UIViewController *Presenter(UIView *view) {
     }
     return c;
 }
-static void Notice(WKWebView *view, NSString *title, NSString *message) {
-    UIViewController *p = Presenter(view);
-    if (!p || !p.view.window || [p isKindOfClass:UIAlertController.class]) return;
+static void SetMember(NSString *key, NSString *value, BOOL member) {
+    if (!value.length) return;
+    id raw=[Defaults() objectForKey:key];
+    NSMutableArray *values=[raw isKindOfClass:NSArray.class]?[raw mutableCopy]:[NSMutableArray array];
+    [values removeObject:value];
+    if (member) [values addObject:value];
+    [Defaults() setObject:values forKey:key];
+}
+static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *detail, NSString *kind, BOOL on) {
+    return @{@"id":identifier,@"title":title,@"detail":detail ?: @"",@"kind":kind,@"on":@(on)};
+}
+@interface ZWSettings : UIViewController <UITableViewDataSource,UITableViewDelegate>
+@property(nonatomic,weak) WKWebView *webView;
+@property(nonatomic,copy) NSString *host;
+@property(nonatomic,strong) UISegmentedControl *segments;
+@property(nonatomic,strong) UITableView *table;
+@property(nonatomic,strong) UILabel *footer;
+@property(nonatomic,copy) NSArray<NSDictionary *> *rows;
+@property(nonatomic) BOOL changed;
+@end
+@implementation ZWSettings
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"ZrazeWebFix";
+    self.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    self.view.backgroundColor=UIColor.blackColor;
+    self.view.tintColor=UIColor.whiteColor;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:L(@"Готово",@"Done") style:UIBarButtonItemStyleDone target:self action:@selector(close)];
+    self.segments=[[UISegmentedControl alloc] initWithItems:@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")]];
+    self.segments.selectedSegmentIndex=0;
+    self.segments.selectedSegmentTintColor=[UIColor colorWithWhite:0.25 alpha:1];
+    [self.segments addTarget:self action:@selector(refresh) forControlEvents:UIControlEventValueChanged];
+    self.table=[[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.table.backgroundColor=UIColor.blackColor;
+    self.table.separatorColor=[UIColor colorWithWhite:0.22 alpha:1];
+    self.table.dataSource=self; self.table.delegate=self;
+    self.table.rowHeight=UITableViewAutomaticDimension;
+    self.table.estimatedRowHeight=58;
+    self.footer=[UILabel new];
+    self.footer.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.footer.adjustsFontForContentSizeCategory=YES;
+    self.footer.textColor=[UIColor colorWithWhite:0.7 alpha:1];
+    self.footer.numberOfLines=0;
+    self.footer.textAlignment=NSTextAlignmentCenter;
+    for(UIView *v in @[self.segments,self.table,self.footer]) {
+        v.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:v];
+    }
+    UILayoutGuide *g=self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.segments.topAnchor constraintEqualToAnchor:g.topAnchor constant:8],
+        [self.segments.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
+        [self.segments.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [self.table.topAnchor constraintEqualToAnchor:self.segments.bottomAnchor constant:4],
+        [self.table.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [self.table.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+        [self.table.bottomAnchor constraintEqualToAnchor:self.footer.topAnchor constant:-8],
+        [self.footer.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
+        [self.footer.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [self.footer.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12]
+    ]];
+    [self refresh];
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)refresh {
+    NSMutableArray *r=[NSMutableArray array];
+    NSInteger page=self.segments.selectedSegmentIndex;
+    if(page==0){
+        [r addObject:ZWRow(@"enabled",L(@"Исправления",@"Compatibility"),L(@"Отключение — безопасный режим",@"Off = safe mode"),@"switch",Enabled())];
+        NSArray *groups=@[
+            @[@"javascript",@"JavaScript",L(@"Современные функции языка",@"Modern language methods")],
+            @[@"webapi",@"Web API",L(@"Работа с URL, файлами и ответами",@"URL, files and response helpers")],
+            @[@"css",@"CSS",L(@"Совместимые свойства оформления",@"Compatible style properties")],
+            @[@"profiles",L(@"Профили сайтов",@"Site profiles"),L(@"Экспериментальные исправления",@"Experimental workarounds")]
+        ];
+        for(NSArray *a in groups) [r addObject:ZWRow(a[0],a[1],a[2],@"switch",![DisabledGroups() containsObject:a[0]])];
+    }else if(page==1){
+        [r addObject:ZWRow(@"host",L(@"Текущий сайт",@"Current site"),self.host.length?self.host:L(@"Нет веб-страницы",@"No web page"),@"info",NO)];
+        if(self.host.length){
+            [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
+            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),@"switch",![DisabledProfiles() containsObject:self.host])];
+            [r addObject:ZWRow(@"resetSite",L(@"Сбросить текущий сайт",@"Reset current site"),@"",@"action",NO)];
+        }
+        [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
+    }else if(page==2){
+        [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
+        [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Только названия и число исправлений",@"Patch names/count only"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
+        [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
+    }else{
+        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.2 · Experimental",@"info",NO)];
+        [r addObject:ZWRow(@"app",L(@"Приложение",@"Application"),NSBundle.mainBundle.bundleIdentifier ?: @"—",@"info",NO)];
+        NSString *lang=[Defaults() stringForKey:LanguageKey] ?: @"auto";
+        [r addObject:ZWRow(@"language",L(@"Язык",@"Language"),[lang isEqualToString:@"ru"]?@"Русский":[lang isEqualToString:@"en"]?@"English":L(@"Автоматически",@"Automatic"),@"action",NO)];
+        [r addObject:ZWRow(@"reset",L(@"Сбросить все настройки",@"Reset all settings"),@"",@"action",NO)];
+    }
+    self.rows=r;
+    self.footer.text=self.changed?L(@"Изменения сохранены. Перезапустите приложение, чтобы применить исправления.",@"Changes saved. Restart the app to apply fixes."):L(@"Настройки сохраняются отдельно для каждого приложения.",@"Settings are saved separately for each app.");
+    [self.table reloadData];
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {return self.rows.count;}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *r=self.rows[indexPath.row];
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.backgroundColor=[UIColor colorWithWhite:0.095 alpha:1];
+    cell.textLabel.text=r[@"title"];cell.textLabel.textColor=UIColor.whiteColor;
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;cell.textLabel.numberOfLines=0;
+    cell.detailTextLabel.text=r[@"detail"];cell.detailTextLabel.textColor=[UIColor colorWithWhite:0.65 alpha:1];
+    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;cell.detailTextLabel.numberOfLines=0;
+    NSString *kind=r[@"kind"];
+    cell.selectionStyle=[kind isEqualToString:@"action"]?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
+    if([kind isEqualToString:@"switch"]){
+        UISwitch *s=[UISwitch new];s.onTintColor=[UIColor colorWithWhite:0.65 alpha:1];
+        s.on=[r[@"on"] boolValue];s.tag=indexPath.row;
+        s.accessibilityLabel=r[@"title"];
+        [s addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=s;
+    }else if([kind isEqualToString:@"action"])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+- (void)toggle:(UISwitch *)sender {
+    if(sender.tag<0||sender.tag>=self.rows.count)return;
+    NSString *key=self.rows[sender.tag][@"id"];
+    if([key isEqualToString:@"enabled"])[Defaults() setBool:sender.on forKey:EnabledKey];
+    else if([key isEqualToString:@"log"])[Defaults() setBool:sender.on forKey:DiagnosticsKey];
+    else if([key isEqualToString:@"site"])SetMember(BlockedKey,self.host,!sender.on);
+    else if([key isEqualToString:@"profile"])SetMember(DisabledProfilesKey,self.host,!sender.on);
+    else if([@[@"javascript",@"webapi",@"css",@"profiles"] containsObject:key])SetMember(DisabledGroupsKey,key,!sender.on);
+    else return;
+    self.changed=YES;[self refresh];
+}
+- (void)showMessage:(NSString *)title message:(NSString *)message {
+    if(!self.view.window||self.presentedViewController)return;
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    a.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
     [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
-    [p presentViewController:a animated:YES completion:nil];
+    [self presentViewController:a animated:YES completion:nil];
 }
-static void RestartNotice(WKWebView *view) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.45*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-        Notice(view,@"ZrazeWebFix",L(@"Настройки сохранены. Полностью закройте и снова откройте приложение, чтобы применить изменения.",@"Settings saved. Fully quit and reopen the app to apply changes."));
-    });
+- (void)test {
+    WKWebView *view=self.webView;
+    if(!view){[self showMessage:L(@"Диагностика",@"Diagnostics") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
+    NSString *js=@"(function(){var t={'Object.hasOwn':typeof Object.hasOwn==='function','Array.at':typeof Array.prototype.at==='function','Array.findLast':typeof Array.prototype.findLast==='function','Array.toSorted':typeof Array.prototype.toSorted==='function','Promise.withResolvers':typeof Promise.withResolvers==='function','URL.canParse':typeof URL.canParse==='function','Object.groupBy':typeof Object.groupBy==='function','requestIdleCallback':typeof window.requestIdleCallback==='function','CSS :has':typeof CSS!=='undefined'&&CSS.supports('selector(:has(*))'),'CSS container queries':typeof CSS!=='undefined'&&CSS.supports('container-type:inline-size'),'CSS subgrid':typeof CSS!=='undefined'&&CSS.supports('grid-template-columns:subgrid')};return Object.keys(t).map(function(k){return (t[k]?'✓ ':'— ')+k;}).join('\\n');})()";
+    __weak typeof(self) weakSelf=self;
+    [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
+        NSString *report=([result isKindOfClass:NSString.class]&&!error)?result:L(@"Не удалось проверить эту страницу.",@"This page could not be tested.");
+        [weakSelf showMessage:L(@"Диагностика",@"Diagnostics") message:report];
+    }];
 }
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSString *key=self.rows[indexPath.row][@"id"];
+    if([key isEqualToString:@"test"]){[self test];return;}
+    if([key isEqualToString:@"resetSite"]){
+        SetMember(BlockedKey,self.host,NO);SetMember(DisabledProfilesKey,self.host,NO);
+        self.changed=YES;[self refresh];return;
+    }
+    if([key isEqualToString:@"excluded"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Исключённые сайты",@"Excluded sites") message:Blocked().count?[Blocked() componentsJoinedByString:@"\n"]:L(@"Список пуст",@"List is empty") preferredStyle:UIAlertControllerStyleAlert];
+        if(Blocked().count)[a addAction:[UIAlertAction actionWithTitle:L(@"Очистить список",@"Clear list") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){[Defaults() removeObjectForKey:BlockedKey];self.changed=YES;[self refresh];}]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];return;
+    }
+    if([key isEqualToString:@"language"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Язык",@"Language") message:nil preferredStyle:UIAlertControllerStyleAlert];
+        for(NSArray *pair in @[@[@"auto",L(@"Автоматически",@"Automatic")],@[@"ru",@"Русский"],@[@"en",@"English"]]){
+            [a addAction:[UIAlertAction actionWithTitle:pair[1] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
+                [Defaults() setObject:pair[0] forKey:LanguageKey];
+                NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
+                for(NSUInteger i=0;i<titles.count;i++)[self.segments setTitle:titles[i] forSegmentAtIndex:i];
+                self.navigationItem.rightBarButtonItem.title=L(@"Готово",@"Done");[self refresh];
+            }]];
+        }
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];return;
+    }
+    if([key isEqualToString:@"reset"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Сбросить настройки?",@"Reset settings?") message:L(@"Все исключения и переключатели будут сброшены.",@"All exclusions and switches will be reset.") preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить",@"Reset") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){
+            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey])[Defaults() removeObjectForKey:k];
+            self.changed=YES;
+            NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
+            for(NSUInteger i=0;i<titles.count;i++)[self.segments setTitle:titles[i] forSegmentAtIndex:i];
+            self.navigationItem.rightBarButtonItem.title=L(@"Готово",@"Done");[self refresh];
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    }
+}
+@end
 @interface ZWMenu : NSObject <UIGestureRecognizerDelegate>
 + (instancetype)shared;
 - (void)open:(UITapGestureRecognizer *)gesture;
 @end
 @implementation ZWMenu
 + (instancetype)shared {
-    static ZWMenu *m; static dispatch_once_t once;
+    static ZWMenu *m;static dispatch_once_t once;
     dispatch_once(&once,^{m=[ZWMenu new];});return m;
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {return YES;}
 - (void)open:(UITapGestureRecognizer *)gesture {
-    if (gesture.state != UIGestureRecognizerStateRecognized || ![gesture.view isKindOfClass:WKWebView.class]) return;
+    if(gesture.state!=UIGestureRecognizerStateRecognized||![gesture.view isKindOfClass:WKWebView.class])return;
     WKWebView *view=(WKWebView *)gesture.view;
     UIViewController *p=Presenter(view);
-    if (!p || !p.view.window || [p isKindOfClass:UIAlertController.class]) return;
-    NSString *host=view.URL.host.lowercaseString;
-    BOOL isBlocked=host.length && [Blocked() containsObject:host];
-    NSString *message=[NSString stringWithFormat:@"%@ · iOS %@\n%@\n%@",NSBundle.mainBundle.bundleIdentifier ?: @"",UIDevice.currentDevice.systemVersion,
-        Enabled()?L(@"Исправления включены",@"Compatibility enabled"):L(@"Исправления отключены",@"Compatibility disabled"),
-        L(@"Изменения применяются после перезапуска приложения.",@"Changes apply after restarting the app.")];
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"ZrazeWebFix 0.1" message:message preferredStyle:UIAlertControllerStyleAlert];
-    a.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
-    [a addAction:[UIAlertAction actionWithTitle:Enabled()?L(@"Отключить / безопасный режим",@"Disable / safe mode"):L(@"Включить исправления",@"Enable fixes") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        [Defaults() setBool:!Enabled() forKey:EnabledKey];RestartNotice(view);
-    }]];
-    if (host.length) {
-        [a addAction:[UIAlertAction actionWithTitle:isBlocked?L(@"Разрешить текущий сайт",@"Enable this site"):L(@"Исключить текущий сайт",@"Exclude this site") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-            NSMutableArray *hosts=[Blocked() mutableCopy];
-            if ([hosts containsObject:host]) [hosts removeObject:host]; else [hosts addObject:host];
-            [Defaults() setObject:hosts forKey:BlockedKey];RestartNotice(view);
-        }]];
-    }
-    if (host.length) {
-        BOOL profileOff=[DisabledProfiles() containsObject:host];
-        [a addAction:[UIAlertAction actionWithTitle:profileOff?L(@"Включить профиль сайта",@"Enable site profile"):L(@"Отключить профиль сайта",@"Disable site profile") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-            NSMutableArray *hosts=[DisabledProfiles() mutableCopy];
-            if ([hosts containsObject:host]) [hosts removeObject:host]; else [hosts addObject:host];
-            [Defaults() setObject:hosts forKey:DisabledProfilesKey];RestartNotice(view);
-        }]];
-    }
-    [a addAction:[UIAlertAction actionWithTitle:L(@"Проверка возможностей",@"Capability test") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        NSString *js=@"(function(){var t={'Object.hasOwn':typeof Object.hasOwn==='function','Array.at':typeof Array.prototype.at==='function','Array.findLast':typeof Array.prototype.findLast==='function','Array.toSorted':typeof Array.prototype.toSorted==='function','Promise.withResolvers':typeof Promise.withResolvers==='function','URL.canParse':typeof URL.canParse==='function','Object.groupBy':typeof Object.groupBy==='function','requestIdleCallback':typeof window.requestIdleCallback==='function','cancelIdleCallback':typeof window.cancelIdleCallback==='function','CSS :has':CSS.supports('selector(:has(*))'),'CSS container queries':CSS.supports('container-type:inline-size'),'CSS subgrid':CSS.supports('grid-template-columns:subgrid')};return Object.keys(t).map(function(k){return (t[k]?'✓ ':'— ')+k;}).join('\\n');})()";
-        [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
-            NSString *report=([result isKindOfClass:NSString.class] && !error)?result:L(@"Не удалось проверить эту страницу.",@"This page could not be tested.");
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.45*NSEC_PER_SEC)),dispatch_get_main_queue(),^{Notice(view,L(@"Диагностика",@"Diagnostics"),report);});
-        }];
-    }]];
-    BOOL log=[Defaults() boolForKey:DiagnosticsKey];
-    [a addAction:[UIAlertAction actionWithTitle:log?L(@"Выключить журнал JS",@"Disable JS log"):L(@"Включить журнал JS",@"Enable JS log") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        [Defaults() setBool:!log forKey:DiagnosticsKey];RestartNotice(view);
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:L(@"Язык: русский / English / авто",@"Language: English / Русский / Auto") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        NSString *lang=[Defaults() stringForKey:LanguageKey];
-        NSString *next=[lang isEqualToString:@"en"]?@"ru":[lang isEqualToString:@"ru"]?@"auto":@"en";
-        [Defaults() setObject:next forKey:LanguageKey];
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить настройки",@"Reset settings") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        for (NSString *key in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey]) [Defaults() removeObjectForKey:key];
-        RestartNotice(view);
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
-    [p presentViewController:a animated:YES completion:nil];
+    if(!p||!p.view.window||[p isKindOfClass:UIAlertController.class]||[p isKindOfClass:ZWSettings.class])return;
+    ZWSettings *settings=[ZWSettings new];settings.webView=view;settings.host=view.URL.host.lowercaseString ?: @"";
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:settings];
+    nav.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    nav.view.tintColor=UIColor.whiteColor;
+    UINavigationBarAppearance *appearance=[UINavigationBarAppearance new];
+    [appearance configureWithOpaqueBackground];appearance.backgroundColor=UIColor.blackColor;
+    appearance.titleTextAttributes=@{NSForegroundColorAttributeName:UIColor.whiteColor};
+    nav.navigationBar.standardAppearance=appearance;nav.navigationBar.scrollEdgeAppearance=appearance;
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [p presentViewController:nav animated:YES completion:nil];
 }
 @end
 static void Setup(WKWebView *view) {
