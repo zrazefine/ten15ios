@@ -77,3 +77,39 @@ assert.equal(w("'userSelect' in CSSStyleDeclaration.prototype"),false);
   }
   console.log('Web API and CSSOM smoke tests passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+function profileFixture(host,disabledProfiles=[],native=false){
+  let clock=0,sequence=0;
+  const timers=new Map();
+  const window={performance:{now:()=>clock},setTimeout(fn,delay){const id=++sequence;timers.set(id,{fn,delay});return id;},clearTimeout(id){timers.delete(id);}};
+  const original=()=>123;
+  if(native){window.requestIdleCallback=original;window.cancelIdleCallback=()=>{};}
+  const context=vm.createContext({URL:class extends URL {},console,window,location:{protocol:'https:',hostname:host},ZW_CONFIG:{enabled:true,blocked:[],disabledProfiles,diagnostics:false}});
+  vm.runInContext(script,context);
+  return {window,original,timers,tick(ms){clock+=ms;for(const [id,t] of [...timers])if(t.delay<=ms){timers.delete(id);t.fn();}}};
+}
+for(const host of ['www.google.com','google.ru','github.com','chatgpt.com','m.youtube.com','discord.com','www.reddit.com']){
+  const p=profileFixture(host);
+  assert.equal(typeof p.window.requestIdleCallback,'function');
+  let result;
+  p.window.requestIdleCallback(d=>{result=d;});
+  p.tick(16);
+  assert.equal(result.didTimeout,false);
+  assert.equal(result.timeRemaining(),8);
+}
+for(const host of ['notgithub.com','github.com.example.org','accounts.google.com','auth.discord.com','example.org']){
+  assert.equal(typeof profileFixture(host).window.requestIdleCallback,'undefined');
+}
+assert.equal(typeof profileFixture('github.com',['github.com']).window.requestIdleCallback,'undefined');
+const native=profileFixture('github.com',[],true);
+assert.equal(native.window.requestIdleCallback,native.original);
+const p=profileFixture('github.com');
+let ran=false;
+const handle=p.window.requestIdleCallback(()=>{ran=true;});
+p.window.cancelIdleCallback(handle);p.tick(16);
+assert.equal(ran,false);
+let deadline;
+p.window.requestIdleCallback(d=>{deadline=d;},{timeout:1});p.tick(1);
+assert.equal(deadline.didTimeout,true);
+assert.equal(deadline.timeRemaining(),0);
+console.log('Site profile matching and scheduling tests passed.');
