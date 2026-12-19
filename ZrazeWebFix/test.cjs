@@ -178,3 +178,26 @@ for(const config of [null,undefined,{}, {enabled:true}, {enabled:true,blocked:'g
   assert.equal(vm.runInContext('typeof Object.hasOwn',ctx),'undefined');
 }
 console.log('Duplicate document and malformed config tests passed.');
+
+
+// Legacy APIs that GitHub has used since its December 2026 frontend update.
+const legacy=vm.createContext({URL:class extends URL {},console,window:{},setTimeout,DOMException,location:{protocol:'https:',hostname:'github.com'},ZW_CONFIG:{enabled:true,blocked:[],diagnostics:false}});
+const l=s=>vm.runInContext(s,legacy);
+l("delete Array.fromAsync;delete RegExp.escape;globalThis.AbortSignal=class {constructor(){this.listeners=new Set();this._aborted=false;}get aborted(){return this._aborted;}get reason(){return this._reason;}addEventListener(n,f){this.listeners.add(f);}removeEventListener(n,f){this.listeners.delete(f);}};globalThis.AbortController=class {constructor(){this.signal=new AbortSignal();}abort(reason){const s=this.signal;if(s.aborted)return;s._aborted=true;s._reason=reason;for(const f of [...s.listeners])f();}};");
+l(script);
+assert.equal(l("window.__ZrazeWebFixStateV2().complete"),true);
+assert.equal(l("new RegExp(RegExp.escape('a-b [x]'),'u').test('a-b [x]')"),true);
+assert.equal(l("RegExp.escape('foo')"),'\\x66oo');
+assert.equal(l("(()=>{const a=new AbortController(),b=new AbortController(),s=AbortSignal.any([a.signal,b.signal]);b.abort('done');return [s.aborted,s.reason,a.signal.listeners.size,b.signal.listeners.size].join(',')})()"),'true,done,0,0');
+assert.equal(l("(()=>{const a=new AbortController();a.abort('early');return AbortSignal.any([a.signal]).reason;})()"),'early');
+(async()=>{
+  assert.equal(Array.from(await l("Array.fromAsync([Promise.resolve(1),2],async(x,i)=>x+i)")).join(','),'1,3');
+  assert.equal(Array.from(await l("Array.fromAsync({0:Promise.resolve(4),length:1})")).join(','),'4');
+  assert.equal(Array.from(await l("Array.fromAsync((async function*(){yield 5;yield 6;})())")).join(','),'5,6');
+  await assert.rejects(l("Array.fromAsync(null)"),/Expected iterable/);
+  const signal=l("AbortSignal.timeout(0)");
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(signal.aborted,true);
+  assert.equal(signal.reason.name,'TimeoutError');
+  console.log('Legacy GitHub API and execution marker tests passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});
