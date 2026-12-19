@@ -481,7 +481,7 @@
   }
   // Chat page only: local stream helpers built from native WebKit primitives.
   // Never intercept fetch, auth, cookies, headers, requests, or response contents.
-  if(profile==='ChatGPT'&&groupEnabled('profiles')&&groupEnabled('webapi')&&
+  if(ZW_CONFIG.chatStreams===true&&profile==='ChatGPT'&&groupEnabled('profiles')&&groupEnabled('webapi')&&
      disabledProfiles.indexOf(host)<0&&location.protocol==='https:'&&
      (host==='chatgpt.com'||host==='chat.openai.com')&&typeof window!=='undefined'){
     activeGroup='webapi';
@@ -547,26 +547,25 @@
       }
     }
   }
-  // Cosmetic refresh of classic Google web search, not the native Google app.
-  // Leave search queries, ranking, links, consent, labels, and controls intact.
-  if(profile==='Google'&&groupEnabled('profiles')&&groupEnabled('css')&&
+  // Independent cosmetic option, only for exact Google web search hosts.
+  // Never hide, replace, reorder or retarget results, links, ads or controls.
+  if(ZW_CONFIG.googleLook!==false&&profile==='Google'&&groupEnabled('profiles')&&groupEnabled('css')&&
      disabledProfiles.indexOf(host)<0&&location.protocol==='https:'&&
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v1';
+    var styleId='zw-google-search-style-v2';
+    var selector='#rso .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0, #search .MjjYud > .g';
     var googleStyle=function(){
       try{
-        if(!document.head||!document.querySelector||!document.getElementById||
-           document.getElementById(styleId)||!document.querySelector('#rso, #main .Gx5Zad'))return;
+        if(!document.head||!document.getElementById||document.getElementById(styleId))return;
         var style=document.createElement('style');style.id=styleId;
         style.textContent=[
-          '#rso .g, #main .Gx5Zad {border-radius:12px!important;margin-block:8px 14px!important;padding:12px 14px!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;}',
-          '#rso .g h3, #main .Gx5Zad .vvjwJb {font-size:20px!important;line-height:1.35!important;font-weight:500!important;}',
-          '#rso .g .VwiC3b, #main .Gx5Zad .BNeawe {line-height:1.5!important;overflow-wrap:break-word;}',
-          '#rso .g a:focus-visible, #main .Gx5Zad a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
-          '@media(min-width:768px){#rso .g,#main .Gx5Zad{max-width:780px;}}',
-          '@media(max-width:480px){#rso .g,#main .Gx5Zad{padding:10px 12px!important;}}'
+          '#rso .g,#main .Gx5Zad,#main .ZINbbc,#main .egMi0,#search .MjjYud > .g {border-radius:12px!important;margin-block:8px 14px!important;padding:12px 14px!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;}',
+          '#rso .g h3,#main .Gx5Zad .vvjwJb,#main .ZINbbc .vvjwJb,#main .egMi0 h3,#main .egMi0 .vvjwJb {font-size:20px!important;line-height:1.35!important;font-weight:500!important;}',
+          '#rso .g .VwiC3b,#main .Gx5Zad .BNeawe,#main .ZINbbc .BNeawe,#main .egMi0 .BNeawe {line-height:1.5!important;overflow-wrap:break-word;}',
+          '@media(min-width:768px){#rso .g,#main .Gx5Zad,#main .ZINbbc,#main .egMi0{max-width:780px;}}',
+          '@media(max-width:480px){#rso .g,#main .Gx5Zad,#main .ZINbbc,#main .egMi0{padding:10px 12px!important;}}'
         ].join('\n');
         document.head.appendChild(style);applied.push('Google.searchAppearance');
       }catch(_){}
@@ -574,6 +573,12 @@
     googleStyle();
     if(document.readyState==='loading'&&typeof document.addEventListener==='function')
       document.addEventListener('DOMContentLoaded',googleStyle,{once:true});
+    // Count matched containers on demand; never retain page content.
+    try{O.defineProperty(window,'__ZWGoogleAppearanceV2',{
+      value:function(){
+        return {installed:!!document.getElementById(styleId),matches:typeof document.querySelectorAll==='function'?Math.min(999,document.querySelectorAll(selector).length):0};
+      },enumerable:false,configurable:false,writable:false
+    });}catch(_){}
   }
   // Optional GitHub UI bundle is embedded at build time, never fetched by a page.
   if(profile==='GitHub'&&groupEnabled('profiles')&&disabledProfiles.indexOf(host)<0&&
