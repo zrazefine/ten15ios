@@ -212,6 +212,90 @@
     if(n<=b.n){for(var v of setKeys.call(a))if(b.h.call(b.o,v))return false;return true;}
     return eachKey(b,function(v){return !setHas.call(a,v);});
   });
+  // Web APIs: delegate to existing native operations, preserving native security checks.
+  function getter(target,name,fn) {
+    if(name in target)return;
+    try {
+      O.defineProperty(target,name,{get:fn,configurable:true,enumerable:true});
+      applied.push(name);
+    } catch (_) {}
+  }
+  function bodyBytes(ctor) {
+    if(!ctor || !ctor.prototype || typeof ctor.prototype.arrayBuffer!=='function')return;
+    var read=ctor.prototype.arrayBuffer;
+    install(ctor.prototype,'bytes',function(){
+      // No new fetch; use the existing body reader and its normal rejection rules.
+      var self=this;
+      try {return read.call(self).then(function(b){return new Uint8Array(b);});}
+      catch(e){return Promise.reject(e);}
+    });
+  }
+  if(typeof Blob!=='undefined')bodyBytes(Blob);
+  if(typeof Request!=='undefined')bodyBytes(Request);
+  if(typeof Response!=='undefined')bodyBytes(Response);
+  if(typeof URLSearchParams!=='undefined' && typeof URLSearchParams.prototype.forEach==='function'){
+    var paramsForEach=URLSearchParams.prototype.forEach;
+    getter(URLSearchParams.prototype,'size',function(){
+      var n=0;paramsForEach.call(this,function(){n++;});return n;
+    });
+  }
+  if(typeof AbortSignal!=='undefined'){
+    var abortedDescriptor=O.getOwnPropertyDescriptor(AbortSignal.prototype,'aborted');
+    var reasonDescriptor=O.getOwnPropertyDescriptor(AbortSignal.prototype,'reason');
+    // Without native abort reasons do not claim exact compatibility.
+    if(abortedDescriptor && reasonDescriptor && abortedDescriptor.get && reasonDescriptor.get){
+      var readAborted=abortedDescriptor.get,readReason=reasonDescriptor.get;
+      install(AbortSignal.prototype,'throwIfAborted',function(){
+        if(readAborted.call(this))throw readReason.call(this);
+      });
+    }
+  }
+  if(typeof CSS!=='undefined' && CSS){
+    install(CSS,'escape',function(value){
+      if(arguments.length===0 || typeof value==='symbol')throw new TypeError('Expected CSS identifier');
+      var s=String(value),out='',first=s.charCodeAt(0);
+      for(var i=0;i<s.length;i++){
+        var c=s.charCodeAt(i),digit=c>=48&&c<=57;
+        if(c===0){out+='\uFFFD';continue;}
+        if(c<=31||c===127||(i===0&&digit)||(i===1&&digit&&first===45)){
+          out+='\\'+c.toString(16)+' ';continue;
+        }
+        if(i===0&&c===45&&s.length===1){out+='\\-';continue;}
+        if(c>=128||c===45||c===95||digit||(c>=65&&c<=90)||(c>=97&&c<=122)){
+          out+=s.charAt(i);continue;
+        }
+        out+='\\'+s.charAt(i);
+      }
+      return out;
+    });
+    // CSSOM aliases for dynamic styles: do not touch authored rules, selectors,
+    // third-party stylesheets or styles on pages that support the standard property.
+    if(typeof CSS.supports==='function' && typeof CSSStyleDeclaration!=='undefined' &&
+       typeof document!=='undefined' && typeof document.createElement==='function'){
+      var sample=document.createElement('span').style;
+      var aliases=[
+        ['backdropFilter','backdrop-filter','-webkit-backdrop-filter','blur(1px)'],
+        ['userSelect','user-select','-webkit-user-select','none'],
+        ['appearance','appearance','-webkit-appearance','none'],
+        ['maskImage','mask-image','-webkit-mask-image','linear-gradient(black, transparent)'],
+        ['maskSize','mask-size','-webkit-mask-size','cover'],
+        ['maskRepeat','mask-repeat','-webkit-mask-repeat','no-repeat'],
+        ['maskPosition','mask-position','-webkit-mask-position','center']
+      ];
+      aliases.forEach(function(a){
+        var js=a[0],standard=a[1],prefixed=a[2],probe=a[3];
+        try{
+          if(!sample || js in sample || CSS.supports(standard,probe) || !CSS.supports(prefixed,probe))return;
+          O.defineProperty(CSSStyleDeclaration.prototype,js,{
+            configurable:true,enumerable:true,
+            get:function(){return this.getPropertyValue(prefixed);},
+            set:function(value){this.setProperty(prefixed,value==null?'':String(value));}
+          });
+          applied.push('CSSOM.'+js);
+        }catch(_){}
+      });
+    }
+  }
   // Non-sensitive local diagnostics, no messages or data sent to the host app.
   if(ZW_CONFIG.diagnostics) console.info('[ZrazeWebFix] Applied '+applied.length+' compatibility helpers.');
 })();
