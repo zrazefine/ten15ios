@@ -554,19 +554,59 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v3';
+    var styleId='zw-google-search-style-v4';
     // The device report found modern blocks and #rso, but no #search.
     // Accept either modern wrapper directly, and also the old mobile layout.
     var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
     var marker='data-zw-google-card';
     var cardSelector='['+marker+'="1"]';
     var titleSelector='h3, [role="heading"]';
+    var surfaceMarker='data-zw-google-surface';
+    var surfaceSelector='['+surfaceMarker+'="1"]';
+    // Match broad, plain structural backgrounds, not buttons, thumbnails,
+    // small labels or menus. Reuse Google's own surface color in both themes.
+    function unifyGoogleSurface(card){
+      if(typeof getComputedStyle!=='function'||!card.getBoundingClientRect||
+         !card.querySelectorAll||!card.style||!card.style.setProperty)return;
+      var rect=card.getBoundingClientRect();
+      if(rect.width<120||rect.height<40)return;
+      var nodes=card.querySelectorAll('div,article,section'),surfaces=[],best=null;
+      for(var i=0;i<Math.min(nodes.length,180);i++){
+        var node=nodes[i],p=node,depth=0;
+        while(p&&p!==card&&depth<=4){p=p.parentElement;depth++;}
+        if(p!==card||depth>4||!node.getBoundingClientRect||!node.setAttribute)continue;
+        if(node.hasAttribute&&(node.hasAttribute('role')||node.hasAttribute('tabindex')||
+           node.hasAttribute('contenteditable')))continue;
+        if(node.closest&&node.closest('button,a,[role="button"],[role="menu"],[role="dialog"]'))continue;
+        var r=node.getBoundingClientRect(),s=getComputedStyle(node);
+        if(r.width<rect.width*.84||r.height<Math.min(100,rect.height*.5)||
+           r.left<rect.left-2||r.right>rect.right+2||r.top<rect.top-2||r.bottom>rect.bottom+2||
+           s.position==='fixed'||s.position==='absolute'||s.backgroundImage!=='none'||
+           !s.backgroundColor||s.backgroundColor==='transparent'||s.backgroundColor==='rgba(0, 0, 0, 0)')continue;
+        // Only flatten opaque RGB surfaces; preserve translucent overlays.
+        if(!/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(s.backgroundColor))continue;
+        var area=r.width*r.height;
+        var entry={node:node,color:s.backgroundColor,area:area};
+        surfaces.push(entry);
+        if(!best||area>best.area)best=entry;
+      }
+      if(!best)return;
+      card.style.setProperty('--zw-google-surface',best.color);
+      for(var k=0;k<surfaces.length;k++){
+        if(surfaces[k].color===best.color)surfaces[k].node.setAttribute(surfaceMarker,'1');
+      }
+    }
     function markGoogleCards(){
       try{
         if(!document.querySelectorAll)return;
         var candidates=document.querySelectorAll(selector),marked=document.querySelectorAll(cardSelector);
         for(var i=0;i<Math.min(500,marked.length);i++){
           if(marked[i].removeAttribute)marked[i].removeAttribute(marker);
+          if(marked[i].style&&marked[i].style.removeProperty)marked[i].style.removeProperty('--zw-google-surface');
+        }
+        var surfaces=document.querySelectorAll(surfaceSelector);
+        for(var i=0;i<Math.min(1000,surfaces.length);i++){
+          if(surfaces[i].removeAttribute)surfaces[i].removeAttribute(surfaceMarker);
         }
         var selected=[];
         // Prefer the outer existing result wrapper to avoid double padding.
@@ -577,6 +617,7 @@
           if(selected.some(function(p){return p.contains(el);}))continue;
           el.setAttribute(marker,'1');selected.push(el);
         }
+        selected.forEach(function(el){try{unifyGoogleSurface(el);}catch(_){}});
       }catch(_){}
     }
     var googleStyle=function(){
@@ -585,12 +626,14 @@
         if(!document.getElementById(styleId)){
           var style=document.createElement('style');style.id=styleId;
           style.textContent=[
-            cardSelector+' {border-radius:14px!important;margin:8px 0 12px!important;padding:14px 14px!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;background-color:rgba(128,128,128,.055)!important;}',
+            cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;background-color:var(--zw-google-surface,rgba(128,128,128,.055))!important;}',
+            cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:inherit!important;}',
+            cardSelector+' > div:not([role]):not([tabindex]) {border-radius:inherit;}',
             cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
             cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
             cardSelector+' a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
-            '@media(min-width:768px){'+cardSelector+'{max-width:780px;padding:16px 18px!important;}}',
-            '@media(max-width:480px){'+cardSelector+'{padding:12px!important;margin:8px 0 10px!important;}}'
+            '@media(min-width:768px){'+cardSelector+'{max-width:780px;margin-left:12px!important;margin-right:12px!important;}}',
+            '@media(max-width:480px){'+cardSelector+'{margin:8px 8px 10px!important;max-width:calc(100% - 16px);}}'
           ].join('\n');
           document.head.appendChild(style);applied.push('Google.searchAppearance');
         }
@@ -618,6 +661,8 @@
       if(document.readyState==='loading'&&typeof document.addEventListener==='function')
         document.addEventListener('DOMContentLoaded',watchGoogle,{once:true});
       else watchGoogle();
+      // Re-read native surface colors after system appearance changes.
+      try{var scheme=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');if(scheme&&scheme.addEventListener)scheme.addEventListener('change',googleStyle);}catch(_){}
     }
     // On-demand structural diagnostics only. Fixed selectors, counts and
     // allowlisted tag categories; no text, hrefs, arbitrary attributes or HTML.
