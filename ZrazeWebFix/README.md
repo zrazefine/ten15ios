@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.1 (beta candidate)
+# ZrazeWebFix 0.5.2 (beta candidate)
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -51,3 +51,7 @@ Device acceptance checklist:
 ## 0.5.1 compatibility changes
 
 Register document-start page-world scripts before WKWebView initialization and verify registration before explicit request loads. Add execution indicator, Array.fromAsync, RegExp.escape, and native-controller-backed AbortSignal.any and timeout fallbacks. Timeout is timer-based, not exact active-time behavior. These are candidate fixes for missing APIs reported after the December GitHub frontend update, not proof of a live-site fix. Actual iOS device tests remain pending.
+
+## 0.5.2 compatibility changes
+
+The device screenshots confirm document execution and 22 applied patches in 0.5.1 but do not establish the cause of the GitHub error screen. Add a geometry-based Element.checkVisibility fallback and a GitHub-scoped Popover API fallback (OddBird @oddbird/popover-polyfill 0.7.2, embedded at build time, license included). The official GitHub support table documents these APIs. No JavaScript is fetched by visited pages. Add main-page HTTP status diagnostics using Navigation Timing when available or an existing public delegate callback, with unknown/possibly stale states shown explicitly. This is diagnostic only; it does not alter HTTP responses, session state, security, or navigation policy. Real-device compatibility remains unverified. New code requires replacing the dylib; policy updates cannot deliver executable patches.
