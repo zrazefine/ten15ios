@@ -349,6 +349,25 @@
       });
     }
   }
+  // Geometry-based fallback for old WebKit. It cannot observe native render
+  // skipping, so content-visibility:auto is not claimed to be fully implemented.
+  if(typeof Element!=='undefined'&&typeof getComputedStyle==='function'){
+    install(Element.prototype,'checkVisibility',function(options){
+      if(!(this instanceof Element))throw new TypeError('Expected Element');
+      if(!this.isConnected||!this.getClientRects().length)return false;
+      var opts=options==null?{}:O(options);
+      var visibility=!!(opts.checkVisibilityCSS||opts.visibilityProperty);
+      var opacity=!!(opts.checkOpacity||opts.opacityProperty);
+      if(visibility&&getComputedStyle(this).visibility!=='visible')return false;
+      var node=this;
+      while(node){
+        var style=getComputedStyle(node);
+        if(style.display==='none'||style.contentVisibility==='hidden'||(opacity&&Number(style.opacity)===0))return false;
+        node=node.parentElement||(node.getRootNode&&node.getRootNode().host)||null;
+      }
+      return true;
+    });
+  }
   activeGroup='css';
   if(groupEnabled('css') && typeof CSS!=='undefined' && CSS){
     install(CSS,'escape',function(value){
@@ -456,6 +475,13 @@
         }catch(_){}
       }
     }
+  }
+  // Optional GitHub UI bundle is embedded at build time, never fetched by a page.
+  if(profile==='GitHub'&&groupEnabled('profiles')&&disabledProfiles.indexOf(host)<0&&
+     typeof HTMLElement!=='undefined'&&typeof HTMLElement.prototype.showPopover!=='function'&&
+     typeof ZW_GITHUB_UI==='function'){
+    try{ZW_GITHUB_UI();if(typeof HTMLElement.prototype.showPopover==='function')applied.push('GitHub.popover');}
+    catch(_){}
   }
   completed=true;
   if(ZW_CONFIG.diagnostics && profile && typeof console!=='undefined' && typeof console.info==='function')console.info('[ZrazeWebFix] Profile: '+profile+(!groupEnabled('profiles')||disabledProfiles.indexOf(host)>=0?' (disabled)':''));
