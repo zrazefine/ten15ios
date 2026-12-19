@@ -129,3 +129,33 @@ assert.deepEqual(groupFixture(['css']),['function','number','undefined','functio
 assert.deepEqual(groupFixture(['profiles']),['function','number','function','undefined']);
 assert.deepEqual(groupFixture(['javascript','webapi','css','profiles']),['undefined','undefined','undefined','undefined']);
 console.log('Independent settings group tests passed.');
+
+function diagnosticFixture(enabled=true,diagnostics=true,blocked=[]){
+  const events={},messages=[];
+  const window={addEventListener(name,fn){events[name]=fn;},setTimeout:()=>1,clearTimeout:()=>{},performance:{now:()=>0}};
+  const ctx=vm.createContext({URL:class extends URL {},console:{info(...args){messages.push(args.join(' '));}},window,location:{protocol:'https:',hostname:'github.com'},ZW_CONFIG:{enabled,blocked,diagnostics}});
+  vm.runInContext('delete Object.hasOwn;',ctx);
+  vm.runInContext(script,ctx);
+  return {window,events,messages,report:()=>window.__ZrazeWebFixLocalReportV1?.()};
+}
+const localReport=diagnosticFixture();
+assert.equal(localReport.report().profile,'GitHub');
+assert.ok(localReport.report().patches.includes('hasOwn'));
+assert.ok(localReport.report().patches.includes('profile.idleCallbackApproximation'));
+localReport.events.error({target:localReport.window,message:'private test marker'});
+localReport.events.error({target:{src:'https://example.org/private-test-marker'}});
+localReport.events.unhandledrejection({reason:'private test marker'});
+assert.equal(localReport.report().errors.script,1);
+assert.equal(localReport.report().errors.resource,1);
+assert.equal(localReport.report().errors.rejection,1);
+assert.equal(JSON.stringify(localReport.report()).includes('private'),false);
+const snapshot=localReport.report();snapshot.patches.length=0;snapshot.errors.script=0;
+assert.ok(localReport.report().patches.length>0);
+assert.equal(localReport.report().errors.script,1);
+for(let i=0;i<10001;i++)localReport.events.unhandledrejection({});
+assert.equal(localReport.report().errors.rejection,9999);
+assert.equal(diagnosticFixture(true,false).report(),undefined);
+assert.equal(diagnosticFixture(false,true).report(),undefined);
+assert.equal(diagnosticFixture(true,true,['github.com']).report(),undefined);
+assert.equal(Object.keys(localReport.window).includes('__ZrazeWebFixLocalReportV1'),false);
+console.log('Local diagnostic privacy and counter tests passed.');
