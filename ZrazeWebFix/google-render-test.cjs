@@ -1,7 +1,7 @@
 /* Synthetic rendering test. No live Google requests, user data or accounts. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {chromium}=require(process.env.ZW_RENDER_DEPS+'/playwright');
+const {webkit}=require(process.env.ZW_RENDER_DEPS+'/playwright');
 const {PNG}=require(process.env.ZW_RENDER_DEPS+'/pngjs');
 const source=fs.readFileSync(__dirname+'/polyfills.js','utf8');
 const fixture='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+
@@ -16,7 +16,7 @@ const fixture='<!doctype html><meta charset="utf-8"><meta name="viewport" conten
 '<div id="with-menu" class="MjjYud" style="position:relative"><div class="panel"><h3><a href="/example">Result with menu</a></h3><button id="trigger" aria-haspopup="menu" aria-expanded="false">Menu</button><div id="popup" role="menu" class="floating" hidden>Menu content</div></div></div>'+
 '</div></main><script>document.getElementById("question").onclick=function(){this.setAttribute("aria-expanded","true");document.getElementById("answer").hidden=false};document.getElementById("expand").onclick=function(){this.setAttribute("aria-expanded","true");document.getElementById("more").hidden=false};document.getElementById("trigger").onclick=function(){var open=this.getAttribute("aria-expanded")!=="true";this.setAttribute("aria-expanded",String(open));document.getElementById("popup").hidden=!open};</script>';
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await webkit.launch({headless:true});
   try{
     const page=await browser.newPage({viewport:{width:414,height:1000},deviceScaleFactor:1});
     await page.route('https://www.google.com/**',r=>r.fulfill({contentType:'text/html',body:fixture}));
