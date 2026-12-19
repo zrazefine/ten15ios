@@ -520,6 +520,10 @@ static BOOL ZWCanExpand(WKWebView *web){
     [super viewWillDisappear:animated];
     if(self.isBeingDismissed||self.presentingViewController.isBeingDismissed)[self restoreWeb];
 }
+- (void)viewDidDisappear:(BOOL)animated{
+    [super viewDidDisappear:animated];
+    if(!self.presentingViewController)[self restoreWeb];
+}
 - (void)dealloc{[_originTimer invalidate];}
 @end
 static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *detail, NSString *kind, BOOL on) {
@@ -610,7 +614,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
                   @"Copy the address, open it in Safari, then Share → Add to Home Screen. On iOS 15 a standalone fullscreen window depends on website support. The tweak is not automatically transferred to Safari or the shortcut.")
         preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:L(@"Скопировать адрес сайта",@"Copy site address") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        [UIPasteboard.generalPasteboard setItems:@[@{@"public.url":url}] options:@{UIPasteboardOptionLocalOnly:@YES,UIPasteboardOptionExpirationDate:[NSDate dateWithTimeIntervalSinceNow:600]}];
+        [UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text":url.absoluteString}] options:@{UIPasteboardOptionLocalOnly:@YES,UIPasteboardOptionExpirationDate:[NSDate dateWithTimeIntervalSinceNow:600]}];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
