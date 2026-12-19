@@ -4,7 +4,17 @@
   'use strict';
   if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
   var host = location.hostname.toLowerCase();
-  if (!ZW_CONFIG.enabled || ZW_CONFIG.blocked.indexOf(host) >= 0) return;
+  if (typeof ZW_CONFIG!=='object' || !ZW_CONFIG || !ZW_CONFIG.enabled ||
+      !Array.isArray(ZW_CONFIG.blocked) || ZW_CONFIG.blocked.indexOf(host)>=0) return;
+  // Protect against repeated execution within one document, including a shared
+  // content controller. No extra storage or persistent identifier.
+  if(typeof window!=='undefined' && typeof Symbol==='function' && typeof Symbol.for==='function'){
+    var guard=Symbol.for('org.zrazefine.webfix.installed.v1');
+    try{
+      if(window[guard])return;
+      Object.defineProperty(window,guard,{value:true,enumerable:false,configurable:false,writable:false});
+    }catch(_){return;}
+  }
   var applied = [];
   var disabledGroups=Array.isArray(ZW_CONFIG.disabledGroups)?ZW_CONFIG.disabledGroups:[];
   var activeGroup='javascript';
