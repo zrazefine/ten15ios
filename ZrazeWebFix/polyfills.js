@@ -554,7 +554,7 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v7';
+    var styleId='zw-google-search-style-v8';
     var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
     var marker='data-zw-google-card',cardSelector='['+marker+'="1"]';
     var titleSelector='h2, h3, [role="heading"]';
@@ -593,41 +593,61 @@
         for(var i=0;i<Math.min(500,cards.length);i++)updateGooglePopup(cards[i]);
       }catch(_){}
     }
-    // Style the actual native panel, not a second painted shell around it.
+    // Paint exactly one card surface. Native descendants may contain shorter
+    // panels (e.g. overview fade controls) and differently colored outer shells.
+    // Sample existing opaque colors before adding any custom CSS.
     function unifyGoogleSurface(card){
-      if(typeof getComputedStyle!=='function'||!card.getBoundingClientRect||!card.querySelectorAll)return;
+      if(typeof getComputedStyle!=='function'||!card.getBoundingClientRect||
+         !card.querySelectorAll||!card.style||!card.style.setProperty)return;
       var rect=card.getBoundingClientRect();
       if(rect.width<120||rect.height<40)return;
+      function opaque(color){return /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(color||'');}
       var nodes=card.querySelectorAll('div,article,section'),surfaces=[],best=null;
-      for(var i=0;i<Math.min(nodes.length,220);i++){
+      for(var i=0;i<Math.min(nodes.length,320);i++){
         var node=nodes[i],p=node,depth=0;
-        while(p&&p!==card&&depth<=6){p=p.parentElement;depth++;}
-        if(p!==card||depth>6||!node.getBoundingClientRect||!node.setAttribute)continue;
-        if(node.hasAttribute&&(node.hasAttribute('role')||node.hasAttribute('tabindex')||node.hasAttribute('contenteditable')))continue;
-        if(node.closest&&node.closest('button,a,[role="button"],[role="menu"],[role="dialog"]'))continue;
+        while(p&&p!==card&&depth<=9){p=p.parentElement;depth++;}
+        if(p!==card||depth>9||!node.getBoundingClientRect||!node.setAttribute)continue;
+        if(node.hasAttribute&&(node.hasAttribute('tabindex')||node.hasAttribute('contenteditable')))continue;
+        if(node.closest&&node.closest('button,a,[role="button"],[role="menu"],[role="dialog"],[role="listbox"]'))continue;
         var r=node.getBoundingClientRect(),s=getComputedStyle(node);
-        // Ignore small or interactive surfaces and floating content.
-        if(r.width<rect.width*.84||r.height<Math.min(80,rect.height*.5)||
-           r.left<rect.left-3||r.right>rect.right+3||r.top<rect.top-3||r.bottom>rect.bottom+3||
+        if(r.width<rect.width*.86||r.height<Math.min(60,rect.height*.42)||
+           r.left<rect.left-5||r.right>rect.right+5||r.top<rect.top-5||r.bottom>rect.bottom+5||
            s.position==='fixed'||s.position==='absolute'||s.backgroundImage!=='none')continue;
         if(r.height>=rect.height*.85&&r.width>=rect.width*.9)node.setAttribute(edgeMarker,'1');
-        if(!/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(s.backgroundColor||''))continue;
-        var entry={node:node,color:s.backgroundColor,area:r.width*r.height,rect:r};
+        if(!opaque(s.backgroundColor))continue;
+        var entry={node:node,color:s.backgroundColor,area:r.width*r.height,rect:r,depth:depth};
         surfaces.push(entry);
-        // Only a near-full-height panel can replace the wrapper surface.
-        if(r.height>=rect.height*.82&&(!best||entry.area>best.area))best=entry;
+        // Prefer a broad content surface even if it ends a few pixels above the
+        // bottom of the card. Do not select individual answer rows or controls.
+        if(r.height>=rect.height*.62&&(!best||entry.area>best.area))best=entry;
       }
-      if(!best)return;
+      var native=getComputedStyle(card).backgroundColor;
+      // If the largest layer is an outer shell, prefer a nearly full-size
+      // inner layer with a different color. This removes dark bottom strips.
+      if(best){
+        var outer=best;
+        for(var k=0;k<surfaces.length;k++){
+          var inner=surfaces[k];
+          if(inner.node!==outer.node&&outer.node.contains&&outer.node.contains(inner.node)&&
+             inner.color!==outer.color&&inner.area>=outer.area*.88&&
+             inner.rect.width>=outer.rect.width*.94&&inner.rect.height>=outer.rect.height*.86&&
+             inner.depth>best.depth)best=inner;
+        }
+      }
+      var color=best?best.color:opaque(native)?native:null;
+      // Fallback: use the native opaque color of nearby standard result cards.
+      // No translucent second background when a result has no own surface.
+      if(!color)return;
+      card.style.setProperty('--zw-google-surface',color);
       card.setAttribute(shellMarker,'1');
-      best.node.setAttribute(panelMarker,'1');
       for(var k=0;k<surfaces.length;k++){
         var entry=surfaces[k];
-        if(entry.node===best.node)continue;
-        // Remove same-colored full-width duplicate layers inside the actual panel;
-        // do not flatten separate questions, buttons, images or unrelated panels.
-        if(best.node.contains&&best.node.contains(entry.node)&&entry.color===best.color&&
-           entry.rect.width>=best.rect.width*.94&&entry.rect.height>=best.rect.height*.75)
+        var broad=entry.rect.width>=rect.width*.90&&entry.rect.height>=rect.height*.62;
+        if(entry.node=== (best&&best.node)||entry.color===color||
+           (broad&&best&&entry.node.contains&&entry.node.contains(best.node))){
           entry.node.setAttribute(surfaceMarker,'1');
+          if(broad)entry.node.setAttribute(panelMarker,'1');
+        }
       }
     }
     function markGoogleCards(){
@@ -675,20 +695,19 @@
         if(!document.getElementById(styleId)){
           var style=document.createElement('style');style.id=styleId;
           style.textContent=[
-            cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:0!important;box-shadow:none!important;box-sizing:border-box!important;background-clip:padding-box!important;}',
-            cardSelector+shellSelector+' {background:transparent!important;}',
-            cardSelector+':not('+shellSelector+') {background-color:rgba(128,128,128,.055);}',
-            cardSelector+' '+panelSelector+' {border-radius:14px!important;border:0!important;box-shadow:none!important;background-clip:padding-box!important;}',
+            cardSelector+' {border-radius:14px!important;margin:0 10px 10px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:0!important;box-shadow:none!important;box-sizing:border-box!important;background-clip:padding-box!important;}',
+            cardSelector+shellSelector+' {background-color:var(--zw-google-surface)!important;background-image:none!important;}',
+            cardSelector+' '+panelSelector+' {border-radius:0!important;border-color:transparent!important;box-shadow:none!important;background-clip:padding-box!important;}',
             cardSelector+':not('+openSelector+') {overflow:hidden!important;}',
-            cardSelector+':not('+openSelector+') '+panelSelector+' {overflow:hidden!important;}',
+            cardSelector+':not('+openSelector+') '+panelSelector+' {overflow:visible!important;}',
             cardSelector+openSelector+','+cardSelector+openSelector+' '+panelSelector+' {overflow:visible!important;}',
-            cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:inherit!important;}',
-            cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:14px!important;background-clip:padding-box!important;}',
+            cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:0!important;}',
+            cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:0!important;background-clip:padding-box!important;}',
             cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
             cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
             cardSelector+' a:focus-visible,'+cardSelector+' button:focus-visible {outline:2px solid currentColor;outline-offset:-2px;}',
             '@media(min-width:768px){'+cardSelector+'{max-width:780px;margin-left:12px!important;margin-right:12px!important;}}',
-            '@media(max-width:480px){'+cardSelector+'{margin:8px 8px 10px!important;max-width:calc(100% - 16px);}}'
+            '@media(max-width:480px){'+cardSelector+'{margin:0 8px 10px!important;max-width:calc(100% - 16px);}}'
           ].join('\n');
           document.head.appendChild(style);applied.push('Google.searchAppearance');
         }
