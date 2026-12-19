@@ -16,8 +16,8 @@ static NSString *const AutoUpdatesKey = @"org.zrazefine.webfix.autoUpdates";
 static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
-static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey;
-static NSString *const ZWVersion=@"0.5.1";
+static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
+static NSString *const ZWVersion=@"0.5.2";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -150,6 +150,37 @@ static void InstallModeHook(id delegate) {
         if(!wrapper)return;
         if(!class_addMethod(cls,sel,wrapper,method_getTypeEncoding(method)))method_setImplementation(method,wrapper);
         objc_setAssociatedObject(cls,&ModeHookKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+// Observe only existing public delegate callbacks. Never modify responses, policy,
+// cookies, request headers, or authentication; no delegate proxy is installed.
+typedef void (*ZWResponseIMP)(id,SEL,WKWebView *,WKNavigationResponse *,void (^)(WKNavigationResponsePolicy));
+static void InstallResponseHook(id delegate){
+    if(!delegate)return;
+    Class cls=object_getClass(delegate);
+    SEL sel=@selector(webView:decidePolicyForNavigationResponse:decisionHandler:);
+    @synchronized(WKWebView.class){
+        if(objc_getAssociatedObject(cls,&ResponseHookKey))return;
+        Method method=class_getInstanceMethod(cls,sel);
+        if(!method||!method_getTypeEncoding(method))return;
+        IMP imp=method_getImplementation(method);
+        if(!imp)return;
+        for(Class parent=class_getSuperclass(cls);parent;parent=class_getSuperclass(parent)){
+            Method inherited=class_getInstanceMethod(parent,sel);
+            if(inherited&&method_getImplementation(inherited)==imp&&objc_getAssociatedObject(parent,&ResponseHookKey))return;
+        }
+        ZWResponseIMP original=(ZWResponseIMP)imp;
+        IMP wrapper=imp_implementationWithBlock(^(id target,WKWebView *view,WKNavigationResponse *response,void (^decision)(WKNavigationResponsePolicy)){
+            if(objc_getAssociatedObject(view,&GestureKey)&&response.isForMainFrame){
+                NSHTTPURLResponse *http=[response.response isKindOfClass:NSHTTPURLResponse.class]?(NSHTTPURLResponse *)response.response:nil;
+                NSNumber *status=http?@(http.statusCode):nil;
+                objc_setAssociatedObject(view,&ResponseStatusKey,status,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            original(target,sel,view,response,decision);
+        });
+        if(!wrapper)return;
+        if(!class_addMethod(cls,sel,wrapper,method_getTypeEncoding(method)))method_setImplementation(method,wrapper);
+        objc_setAssociatedObject(cls,&ResponseHookKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 static BOOL Russian(void) {
@@ -303,8 +334,9 @@ static NSString *ScriptSource(void) {
     NSData *json = [NSJSONSerialization dataWithJSONObject:config options:0 error:nil];
     NSString *settings = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     NSString *script = [[NSString alloc] initWithBytes:zw_script_bytes length:zw_script_length encoding:NSUTF8StringEncoding];
-    if (!settings || !script) return nil;
-    return [NSString stringWithFormat:@"(function(){var ZW_CONFIG=%@;\n%@\n})();",settings,script];
+    NSString *githubUI = [[NSString alloc] initWithBytes:zw_github_ui_bytes length:zw_github_ui_length encoding:NSUTF8StringEncoding];
+    if (!settings || !script || !githubUI) return nil;
+    return [NSString stringWithFormat:@"(function(){var ZW_CONFIG=%@;\nvar ZW_GITHUB_UI=function(){\n%@\n};\n%@\n})();",settings,githubUI,script];
 }
 static UIViewController *Presenter(UIView *view) {
     UIViewController *c = view.window.rootViewController;
@@ -417,6 +449,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         }
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
     }else if(page==2){
+        [r addObject:ZWRow(@"httpStatus",L(@"HTTP-ответ",@"HTTP response"),L(@"Последний доступный ответ главной страницы",@"Last observed main-page response"),@"action",NO)];
         [r addObject:ZWRow(@"injection",L(@"Проверка внедрения",@"Injection check"),L(@"Проверка исполнения скрипта в странице",@"Check script execution in the page"),@"action",NO)];
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
         [r addObject:ZWRow(@"report",L(@"Применённые исправления",@"Applied patches"),L(@"Локальный отчёт текущей страницы",@"Local report for the current page"),@"action",NO)];
@@ -520,6 +553,24 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [weakSelf showMessage:L(@"Локальная диагностика",@"Local diagnostics") message:message];
     }];
 }
+- (void)httpStatus {
+    WKWebView *view=self.webView;
+    NSNumber *nativeStatus=objc_getAssociatedObject(view,&ResponseStatusKey);
+    if(!view){[self showMessage:L(@"HTTP-ответ",@"HTTP response") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
+    __weak typeof(self) weakSelf=self;
+    NSString *js=@"(function(){try{var p=performance.getEntriesByType('navigation')[0];return p&&typeof p.responseStatus==='number'?p.responseStatus:0;}catch(e){return 0;}})()";
+    [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
+        NSInteger status=(!error&&[result isKindOfClass:NSNumber.class])?[result integerValue]:0;
+        BOOL fromPage=status>=100&&status<=599;
+        if(!fromPage)status=nativeStatus.integerValue;
+        NSString *message;
+        if(status>=100&&status<=599){
+            NSString *detail=status>=500?L(@"Сервер вернул ошибку. Полифиллы не могут исправить HTTP 5xx.",@"Server returned an error. Polyfills cannot fix HTTP 5xx."):L(@"Код ответа не подтверждает совместимость JavaScript.",@"Response status does not establish JavaScript compatibility.");
+            message=[NSString stringWithFormat:@"HTTP %ld\n%@\n%@",(long)status,fromPage?L(@"Текущая навигация",@"Current navigation"):L(@"Последний наблюдавшийся ответ; может относиться к предыдущей навигации.",@"Last observed response; may belong to a prior navigation."),detail];
+        }else message=L(@"Код ответа недоступен в этом приложении. Нельзя определить HTTP-ошибку по внешнему виду страницы.",@"Response status is unavailable in this app. Page appearance alone cannot establish an HTTP error.");
+        [weakSelf showMessage:L(@"HTTP-ответ",@"HTTP response") message:message];
+    }];
+}
 - (void)injectionCheck {
     WKWebView *view=self.webView;
     if(!view){[self showMessage:L(@"Внедрение",@"Injection") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
@@ -547,6 +598,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
+    if([key isEqualToString:@"httpStatus"]){[self httpStatus];return;}
     if([key isEqualToString:@"injection"]){[self injectionCheck];return;}
     if([key isEqualToString:@"test"]){[self test];return;}
     if([key isEqualToString:@"recover"]){
@@ -701,7 +753,7 @@ static void Setup(WKWebView *view) {
     if(!Enabled())return;
     CheckPolicy(NO,nil);
     InstallScript(view.configuration.userContentController);
-    if(Enabled())InstallModeHook(view.navigationDelegate);
+    if(Enabled()){InstallModeHook(view.navigationDelegate);InstallResponseHook(view.navigationDelegate);}
     } @finally {
         objc_setAssociatedObject(view,&SetupBusyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -715,6 +767,7 @@ static void Setup(WKWebView *view) {
 @end
 @implementation WKWebView (ZWCompat)
 - (WKNavigation *)zw_loadRequest:(NSURLRequest *)request {
+    objc_setAssociatedObject(self,&ResponseStatusKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if(NSThread.isMainThread&&Enabled())InstallScript(self.configuration.userContentController);
     return [self zw_loadRequest:request];
 }
@@ -723,7 +776,7 @@ static void Setup(WKWebView *view) {
     if(self.window&&!objc_getAssociatedObject(self,&GestureKey))Setup(self);
 }
 - (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate {
-    if(NSThread.isMainThread&&objc_getAssociatedObject(self,&GestureKey))InstallModeHook(delegate);
+    if(NSThread.isMainThread&&objc_getAssociatedObject(self,&GestureKey)&&Enabled()){InstallModeHook(delegate);InstallResponseHook(delegate);}
     [self zw_setNavigationDelegate:delegate];
 }
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
