@@ -95,3 +95,7 @@ Google special result modules (related questions and overview-like cards) receiv
 ## 0.5.12
 
 Google cards use one sampled native background across the complete card, including the bottom edge of shorter nested content panels. Structural backgrounds are flattened selectively, with no synthetic translucent fallback and no additional border. Consistent result spacing. Regression fixtures now reproduce mismatched shell colors and test corner and top/bottom pixel colors. Device rendering is not yet verified. Other site profiles unchanged.
+
+## 0.5.13
+
+Restores 10px spacing above the first Google search card. Handles custom structural elements and passive tabindex=-1 surfaces, and samples nearly full-height content panels to unify the colors at card edges. Inline lists no longer disable corner clipping. Adds screenshot-inspired WebKit regression fixtures for first-card spacing, native custom elements, mismatched colors and inline lists. Live Google rendering on iOS remains unverified. Other site profiles unchanged.
