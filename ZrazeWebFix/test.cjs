@@ -5,7 +5,7 @@ const script = fs.readFileSync(__dirname + '/polyfills.js','utf8');
 const sandbox = vm.createContext({URL: class URLFixture extends URL {}, console, location: {protocol:'https:',hostname:'example.org'}, ZW_CONFIG:{enabled:true,blocked:[],diagnostics:false}});
 const run = s => vm.runInContext(s,sandbox);
 run("delete Object.hasOwn;delete Object.groupBy;delete Map.groupBy;delete Promise.withResolvers;delete Array.prototype.at;delete Array.prototype.findLast;delete Array.prototype.findLastIndex;delete Array.prototype.toSorted;delete Array.prototype.toReversed;delete Array.prototype.toSpliced;delete Array.prototype.with;delete String.prototype.at;delete String.prototype.isWellFormed;delete String.prototype.toWellFormed;Object.defineProperty(URL,'canParse',{value:undefined,configurable:true})");
-run("delete Promise.try;delete URL.parse;for(const k of ['union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom'])delete Set.prototype[k];for(const k of ['at','findLast','findLastIndex'])delete Object.getPrototypeOf(Uint8Array.prototype)[k];");
+run("delete Promise.try;Object.defineProperty(URL,'parse',{value:undefined,configurable:true});for(const k of ['union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom'])delete Set.prototype[k];for(const k of ['at','findLast','findLastIndex'])delete Object.getPrototypeOf(Uint8Array.prototype)[k];");
 run("globalThis.nativeMapGet=Map.prototype.get;");
 run(script);
 assert.equal(run("Object.hasOwn({x:1},'x')"), true);
