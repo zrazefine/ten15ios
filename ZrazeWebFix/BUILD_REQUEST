@@ -12,3 +12,5 @@ Build 0.5.2: visibility, GitHub popover compatibility and HTTP diagnostics.
 Build 0.5.3: classic Google result styling and authentication exclusions.
 
 Build 0.5.4: ChatGPT stream compatibility and local diagnostics.
+
+Build 0.5.5: baseline recovery and isolated site options.
