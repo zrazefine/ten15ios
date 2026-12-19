@@ -170,9 +170,24 @@ static BOOL PolicyInteger(id value,NSInteger min,NSInteger max){
     double d=[value doubleValue];NSInteger n=[value integerValue];
     return n>=min&&n<=max&&d==(double)n;
 }
+static BOOL ValidCoreVersion(id value){
+    if(![value isKindOfClass:NSString.class]||[value length]>11)return NO;
+    NSArray *parts=[value componentsSeparatedByString:@"."];
+    if(parts.count!=3)return NO;
+    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
+    for(NSString *part in parts){
+        if(!part.length||part.length>3||[part rangeOfCharacterFromSet:invalid].location!=NSNotFound||
+           (part.length>1&&[part hasPrefix:@"0"]))return NO;
+    }
+    return YES;
+}
 static NSDictionary *ValidatePolicy(id raw){
-    if(![raw isKindOfClass:NSDictionary.class]||[raw count]!=4)return nil;
+    if(![raw isKindOfClass:NSDictionary.class]||([raw count]!=4&&[raw count]!=5))return nil;
     NSDictionary *d=raw;
+    NSSet *allowed=[NSSet setWithArray:@[@"schema",@"revision",@"disabledGroups",@"disabledProfiles",@"latestCore"]];
+    for(id key in d)if(![allowed containsObject:key])return nil;
+    id latest=d[@"latestCore"];
+    if(latest&&!ValidCoreVersion(latest))return nil;
     if(!PolicyInteger(d[@"schema"],1,1)||!PolicyInteger(d[@"revision"],0,1000000000))return nil;
     NSArray *groups=d[@"disabledGroups"],*hosts=d[@"disabledProfiles"];
     if(![groups isKindOfClass:NSArray.class]||groups.count>4||
@@ -187,14 +202,18 @@ static NSDictionary *ValidatePolicy(id raw){
         if(![host isKindOfClass:NSString.class]||!ModeHostAllowed(host)||[seen containsObject:host])return nil;
         [seen addObject:host];
     }
-    return @{@"schema":@1,@"revision":d[@"revision"],@"disabledGroups":[groups copy],@"disabledProfiles":[hosts copy]};
+    return @{@"schema":@1,@"revision":d[@"revision"],@"disabledGroups":[groups copy],@"disabledProfiles":[hosts copy],@"latestCore":latest?:@"0.0.0"};
 }
-static NSDictionary *BundledPolicy(void){return @{@"schema":@1,@"revision":@0,@"disabledGroups":@[],@"disabledProfiles":@[]};}
+static NSDictionary *BundledPolicy(void){return @{@"schema":@1,@"revision":@0,@"disabledGroups":@[],@"disabledProfiles":@[],@"latestCore":@"0.0.0"};}
 static NSDictionary *PolicyState(void){
     id d=[Defaults() objectForKey:PolicyStateKey];
     return [d isKindOfClass:NSDictionary.class]?d:@{};
 }
 static NSDictionary *ActivePolicy(void){return ValidatePolicy(PolicyState()[@"active"])?:BundledPolicy();}
+static NSString *AvailableCore(void){
+    NSString *latest=ActivePolicy()[@"latestCore"];
+    return [latest compare:ZWVersion options:NSNumericSearch]==NSOrderedDescending?latest:nil;
+}
 static NSInteger HighestPolicy(void){
     id n=PolicyState()[@"highest"];
     NSInteger high=PolicyInteger(n,0,1000000000)?[n integerValue]:0;
@@ -405,6 +424,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
     }else{
         [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),[NSString stringWithFormat:@"%@ · Beta",ZWVersion],@"info",NO)];
+        if(AvailableCore())[r addObject:ZWRow(@"newCore",L(@"Доступна новая версия",@"New version announced"),AvailableCore(),@"info",NO)];
         [r addObject:ZWRow(@"app",L(@"Приложение",@"Application"),NSBundle.mainBundle.bundleIdentifier ?: @"—",@"info",NO)];
         NSString *lang=[Defaults() stringForKey:LanguageKey] ?: @"auto";
         [r addObject:ZWRow(@"language",L(@"Язык",@"Language"),[lang isEqualToString:@"ru"]?@"Русский":[lang isEqualToString:@"en"]?@"English":L(@"Автоматически",@"Automatic"),@"action",NO)];
@@ -531,6 +551,8 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
             else if([status isEqualToString:@"invalid"])message=L(@"Некорректный формат правил. Текущие настройки сохранены.",@"Invalid policy format. Current settings preserved.");
             else if([status isEqualToString:@"busy"])message=L(@"Проверка уже выполняется.",@"A check is already running.");
             else message=L(@"Не удалось получить правила. Текущие настройки сохранены.",@"Could not retrieve policy. Current settings preserved.");
+            NSString *newCore=AvailableCore();
+            if(newCore)message=[message stringByAppendingFormat:@"\n\n%@: %@. %@",L(@"Объявлена версия",@"Version announced"),newCore,L(@"Нужна новая библиотека dylib.",@"A new dylib is required.")];
             [strongSelf refresh];[strongSelf showMessage:L(@"Обновления",@"Updates") message:message];
         });return;
     }
