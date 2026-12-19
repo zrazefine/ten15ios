@@ -36,3 +36,5 @@ Build 0.5.14: remove Google appearance customization; preserve existing site com
 Build 0.5.15: fullscreen view and Home Screen guidance.
 
 Build 0.5.16: edge-to-edge fullscreen, Google auto fullscreen and experimental shortcut.
+
+Build 0.5.17: clean fullscreen, safe top spacing and Shortcuts editor setup.
