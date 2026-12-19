@@ -10,6 +10,9 @@ static NSString *const DiagnosticsKey = @"org.zrazefine.webfix.diagnostics";
 static NSString *const DisabledProfilesKey = @"org.zrazefine.webfix.disabledProfiles";
 static NSString *const DisabledGroupsKey = @"org.zrazefine.webfix.disabledGroups";
 static NSString *const SiteModesKey = @"org.zrazefine.webfix.siteModes";
+static NSString *const PolicyStateKey = @"org.zrazefine.webfix.policyState";
+static NSString *const AutoUpdatesKey = @"org.zrazefine.webfix.autoUpdates";
+static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey;
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
@@ -120,9 +123,121 @@ static BOOL Russian(void) {
     return [[NSLocale preferredLanguages].firstObject hasPrefix:@"ru"];
 }
 static NSString *L(NSString *ru, NSString *en) { return Russian() ? ru : en; }
+// The only remotely updateable data is a bounded list of built-in features to disable.
+// No executable code, URLs, credentials, or security configuration is accepted.
+static NSString *const PolicyURL=@"https://raw.githubusercontent.com/zrazefine/ten15ios/zrazewebfix/ZrazeWebFix/patch-policy.json";
+static const NSUInteger PolicyLimit=16384;
+static NSArray *KnownGroups(void){return @[@"javascript",@"webapi",@"css",@"profiles"];}
+static BOOL PolicyInteger(id value,NSInteger min,NSInteger max){
+    if(![value isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID())return NO;
+    double d=[value doubleValue];NSInteger n=[value integerValue];
+    return n>=min&&n<=max&&d==(double)n;
+}
+static NSDictionary *ValidatePolicy(id raw){
+    if(![raw isKindOfClass:NSDictionary.class]||[raw count]!=4)return nil;
+    NSDictionary *d=raw;
+    if(!PolicyInteger(d[@"schema"],1,1)||!PolicyInteger(d[@"revision"],0,1000000000))return nil;
+    NSArray *groups=d[@"disabledGroups"],*hosts=d[@"disabledProfiles"];
+    if(![groups isKindOfClass:NSArray.class]||groups.count>4||
+       ![hosts isKindOfClass:NSArray.class]||hosts.count>64)return nil;
+    NSMutableSet *seen=[NSMutableSet set];
+    for(id group in groups){
+        if(![group isKindOfClass:NSString.class]||![KnownGroups() containsObject:group]||[seen containsObject:group])return nil;
+        [seen addObject:group];
+    }
+    [seen removeAllObjects];
+    for(id host in hosts){
+        if(![host isKindOfClass:NSString.class]||!ModeHostAllowed(host)||[seen containsObject:host])return nil;
+        [seen addObject:host];
+    }
+    return @{@"schema":@1,@"revision":d[@"revision"],@"disabledGroups":[groups copy],@"disabledProfiles":[hosts copy]};
+}
+static NSDictionary *BundledPolicy(void){return @{@"schema":@1,@"revision":@0,@"disabledGroups":@[],@"disabledProfiles":@[]};}
+static NSDictionary *PolicyState(void){
+    id d=[Defaults() objectForKey:PolicyStateKey];
+    return [d isKindOfClass:NSDictionary.class]?d:@{};
+}
+static NSDictionary *ActivePolicy(void){return ValidatePolicy(PolicyState()[@"active"])?:BundledPolicy();}
+static NSInteger HighestPolicy(void){
+    id n=PolicyState()[@"highest"];
+    NSInteger high=PolicyInteger(n,0,1000000000)?[n integerValue]:0;
+    return MAX(high,[ActivePolicy()[@"revision"] integerValue]);
+}
+static BOOL HasRollback(void){return ValidatePolicy(PolicyState()[@"previous"])!=nil;}
+static NSString *AcceptPolicy(NSData *data){
+    if(!data.length||data.length>PolicyLimit)return @"invalid";
+    id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    NSDictionary *p=ValidatePolicy(json);
+    if(!p||[p[@"revision"] integerValue]==0)return @"invalid";
+    NSInteger revision=[p[@"revision"] integerValue];
+    if(revision<=HighestPolicy())return @"current";
+    // Store both snapshots and the anti-replay revision in one preference value.
+    [Defaults() setObject:@{@"active":p,@"previous":ActivePolicy(),@"highest":@(revision)} forKey:PolicyStateKey];
+    return @"updated";
+}
+static BOOL RollbackPolicy(void){
+    NSDictionary *previous=ValidatePolicy(PolicyState()[@"previous"]);
+    if(!previous)return NO;
+    [Defaults() setObject:@{@"active":previous,@"highest":@(HighestPolicy())} forKey:PolicyStateKey];
+    return YES;
+}
+static NSArray *MergeDisabled(NSArray *local,NSArray *remote){
+    NSMutableOrderedSet *set=[NSMutableOrderedSet orderedSetWithArray:local];
+    [set addObjectsFromArray:remote];return set.array;
+}
+@interface ZWPolicyFetch : NSObject <NSURLSessionDataDelegate>
+@property(nonatomic,strong) NSMutableData *data;
+@property(nonatomic,copy) void (^finish)(NSString *);
+@property(nonatomic) BOOL validResponse;
+@end
+@implementation ZWPolicyFetch
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler {
+    completionHandler(nil);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    NSHTTPURLResponse *http=[response isKindOfClass:NSHTTPURLResponse.class]?(NSHTTPURLResponse *)response:nil;
+    self.validResponse=http&&http.statusCode==200&&[http.URL.absoluteString isEqualToString:PolicyURL]&&
+        (http.expectedContentLength<0||http.expectedContentLength<=(int64_t)PolicyLimit);
+    completionHandler(self.validResponse?NSURLSessionResponseAllow:NSURLSessionResponseCancel);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+    if(data.length>PolicyLimit-self.data.length){self.validResponse=NO;[task cancel];return;}
+    [self.data appendData:data];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    NSString *status=(!error&&self.validResponse)?AcceptPolicy(self.data):@"network";
+    void (^done)(NSString *)=self.finish;self.finish=nil;
+    [session finishTasksAndInvalidate];
+    if(done)done(status);
+}
+@end
+static BOOL PolicyChecking=NO;
+static void CheckPolicy(BOOL manual,void (^done)(NSString *)){
+    // All callers and delegate callbacks are serialized on the main queue.
+    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{CheckPolicy(manual,done);});return;}
+    if(PolicyChecking){if(done)done(@"busy");return;}
+    if(!manual){
+        if(!Enabled()||![Defaults() boolForKey:AutoUpdatesKey])return;
+        NSTimeInterval last=[Defaults() doubleForKey:LastCheckKey];
+        NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+        if(last>0&&now>=last&&now-last<86400)return;
+    }
+    PolicyChecking=YES;
+    [Defaults() setDouble:NSDate.date.timeIntervalSince1970 forKey:LastCheckKey];
+    NSURLSessionConfiguration *c=NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    c.HTTPShouldSetCookies=NO;c.HTTPCookieStorage=nil;c.URLCredentialStorage=nil;c.URLCache=nil;
+    c.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+    c.timeoutIntervalForRequest=12;c.timeoutIntervalForResource=20;
+    ZWPolicyFetch *delegate=[ZWPolicyFetch new];delegate.data=[NSMutableData data];
+    delegate.finish=^(NSString *status){PolicyChecking=NO;if(done)done(status);};
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:c delegate:delegate delegateQueue:NSOperationQueue.mainQueue];
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:PolicyURL]];
+    request.HTTPMethod=@"GET";[request setValue:@"ZrazeWebFix/0.3" forHTTPHeaderField:@"User-Agent"];
+    [[session dataTaskWithRequest:request] resume];
+}
 static NSString *ScriptSource(void) {
     NSDictionary *config = @{@"enabled":@(Enabled()), @"blocked":Blocked(),
-        @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey]), @"disabledProfiles":DisabledProfiles(), @"disabledGroups":DisabledGroups()};
+        @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey]), @"disabledProfiles":MergeDisabled(DisabledProfiles(),ActivePolicy()[@"disabledProfiles"]), @"disabledGroups":MergeDisabled(DisabledGroups(),ActivePolicy()[@"disabledGroups"])};
     NSData *json = [NSJSONSerialization dataWithJSONObject:config options:0 error:nil];
     NSString *settings = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     NSString *script = [[NSString alloc] initWithBytes:zw_script_bytes length:zw_script_length encoding:NSUTF8StringEncoding];
@@ -238,10 +353,14 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Названия исправлений и счётчики ошибок",@"Patch names and error counts"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
         [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
     }else{
-        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.2 · Experimental",@"info",NO)];
+        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.3 · Experimental",@"info",NO)];
         [r addObject:ZWRow(@"app",L(@"Приложение",@"Application"),NSBundle.mainBundle.bundleIdentifier ?: @"—",@"info",NO)];
         NSString *lang=[Defaults() stringForKey:LanguageKey] ?: @"auto";
         [r addObject:ZWRow(@"language",L(@"Язык",@"Language"),[lang isEqualToString:@"ru"]?@"Русский":[lang isEqualToString:@"en"]?@"English":L(@"Автоматически",@"Automatic"),@"action",NO)];
+        [r addObject:ZWRow(@"policy",L(@"Версия патчей",@"Patch policy"),[NSString stringWithFormat:@"%@",ActivePolicy()[@"revision"]],@"info",NO)];
+        [r addObject:ZWRow(@"autoUpdates",L(@"Автообновление",@"Auto-update"),L(@"Проверка GitHub раз в сутки при использовании",@"Daily GitHub check while using the app"),@"switch",[Defaults() boolForKey:AutoUpdatesKey])];
+        [r addObject:ZWRow(@"checkUpdates",L(@"Проверить обновления",@"Check for updates"),L(@"Только правила встроенных исправлений",@"Built-in patch rules only"),@"action",NO)];
+        if(HasRollback())[r addObject:ZWRow(@"rollback",L(@"Откатить патчи",@"Roll back patches"),L(@"Предыдущий локальный набор правил",@"Previous local policy"),@"action",NO)];
         [r addObject:ZWRow(@"reset",L(@"Сбросить все настройки",@"Reset all settings"),@"",@"action",NO)];
     }
     self.rows=r;
@@ -274,6 +393,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if(sender.tag<0||sender.tag>=self.rows.count)return;
     NSString *key=self.rows[sender.tag][@"id"];
     if([key isEqualToString:@"enabled"])[Defaults() setBool:sender.on forKey:EnabledKey];
+    else if([key isEqualToString:@"autoUpdates"]){[Defaults() setBool:sender.on forKey:AutoUpdatesKey];if(sender.on)CheckPolicy(NO,nil);}
     else if([key isEqualToString:@"log"])[Defaults() setBool:sender.on forKey:DiagnosticsKey];
     else if([key isEqualToString:@"site"])SetMember(BlockedKey,self.host,!sender.on);
     else if([key isEqualToString:@"profile"])SetMember(DisabledProfilesKey,self.host,!sender.on);
@@ -338,6 +458,26 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     NSString *key=self.rows[indexPath.row][@"id"];
     if([key isEqualToString:@"test"]){[self test];return;}
     if([key isEqualToString:@"report"]){[self report];return;}
+    if([key isEqualToString:@"checkUpdates"]){
+        __weak typeof(self) weakSelf=self;
+        CheckPolicy(YES,^(NSString *status){
+            ZWSettings *strongSelf=weakSelf;
+            if(!strongSelf)return;
+            NSString *message;
+            if([status isEqualToString:@"updated"]){strongSelf.changed=YES;message=L(@"Новые правила сохранены. Перезапустите приложение.",@"New policy saved. Restart the app.");}
+            else if([status isEqualToString:@"current"])message=L(@"Новых правил нет. Откат не будет автоматически отменён.",@"No newer policy. Rollback will not be automatically undone.");
+            else if([status isEqualToString:@"invalid"])message=L(@"Некорректный формат правил. Текущие настройки сохранены.",@"Invalid policy format. Current settings preserved.");
+            else if([status isEqualToString:@"busy"])message=L(@"Проверка уже выполняется.",@"A check is already running.");
+            else message=L(@"Не удалось получить правила. Текущие настройки сохранены.",@"Could not retrieve policy. Current settings preserved.");
+            [strongSelf refresh];[strongSelf showMessage:L(@"Обновления",@"Updates") message:message];
+        });return;
+    }
+    if([key isEqualToString:@"rollback"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Откатить патчи?",@"Roll back patches?") message:L(@"Будет восстановлен предыдущий набор правил.",@"Restore the previous policy.") preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Откатить",@"Roll back") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){if(RollbackPolicy()){self.changed=YES;[self refresh];}}]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];return;
+    }
     if([key isEqualToString:@"contentMode"]){
         if(![self.webView.navigationDelegate respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)])return;
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Версия сайта",@"Website mode") message:L(@"Режим WebKit для обычных страниц текущего домена. Работает только в приложениях с совместимым обработчиком навигации. Версия iOS не подменяется.",@"WebKit content mode for ordinary pages on this host. Requires a compatible app navigation delegate. Does not spoof the iOS version.") preferredStyle:UIAlertControllerStyleAlert];
@@ -376,7 +516,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if([key isEqualToString:@"reset"]){
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Сбросить настройки?",@"Reset settings?") message:L(@"Все исключения и переключатели будут сброшены.",@"All exclusions and switches will be reset.") preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить",@"Reset") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){
-            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey])[Defaults() removeObjectForKey:k];
+            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey,AutoUpdatesKey,LastCheckKey])[Defaults() removeObjectForKey:k];
             self.changed=YES;
             NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
             for(NSUInteger i=0;i<titles.count;i++)[self.segments setTitle:titles[i] forSegmentAtIndex:i];
@@ -416,6 +556,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 @end
 static void Setup(WKWebView *view) {
     if (!view) return;
+    CheckPolicy(NO,nil);
     InstallModeHook(view.navigationDelegate);
     WKUserContentController *controller=view.configuration.userContentController;
     if (controller && !objc_getAssociatedObject(controller,&ScriptKey)) {
