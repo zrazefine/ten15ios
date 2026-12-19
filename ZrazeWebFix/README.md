@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.0 (beta candidate)
+# ZrazeWebFix 0.5.1 (beta candidate)
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -47,3 +47,7 @@ Device acceptance checklist:
 - Compare Google Search, GitHub, ChatGPT, YouTube, Discord and Reddit with/without the library; record specific failed features. Verify ordinary authentication, downloads and media without changing native protection.
 - Test browser mode, policy updates/rollback and recovery using the cases above. Verify original host behavior when safe mode is active after restart.
 - Explicitly record unsupported native UI and browser implementations. No guarantee of restoring unsupported WebKit syntax, CSS engine features, codecs or full site functionality. Independent patch signature verification is not implemented; policy is restricted to declarative data over HTTPS.
+
+## 0.5.1 compatibility changes
+
+Register document-start page-world scripts before WKWebView initialization and verify registration before explicit request loads. Add execution indicator, Array.fromAsync, RegExp.escape, and native-controller-backed AbortSignal.any and timeout fallbacks. Timeout is timer-based, not exact active-time behavior. These are candidate fixes for missing APIs reported after the December GitHub frontend update, not proof of a live-site fix. Actual iOS device tests remain pending.
