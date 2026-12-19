@@ -554,7 +554,7 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v8';
+    var styleId='zw-google-search-style-v9';
     var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
     var marker='data-zw-google-card',cardSelector='['+marker+'="1"]';
     var titleSelector='h2, h3, [role="heading"]';
@@ -564,6 +564,7 @@
     var edgeMarker='data-zw-google-edge',edgeSelector='['+edgeMarker+'="1"]';
     var panelMarker='data-zw-google-panel',panelSelector='['+panelMarker+'="1"]';
     var shellMarker='data-zw-google-shell',shellSelector='['+shellMarker+'="1"]';
+    var firstMarker='data-zw-google-first',firstSelector='['+firstMarker+'="1"]';
     function clearGoogleMarkers(marker,selector){
       var list=document.querySelectorAll(selector);
       for(var i=0;i<Math.min(1000,list.length);i++)if(list[i].removeAttribute)list[i].removeAttribute(marker);
@@ -575,13 +576,19 @@
       var open=false;
       try{
         var popups=card.querySelectorAll('[aria-haspopup][aria-expanded="true"],[role="menu"],[role="dialog"],[role="listbox"]');
+        var bounds=card.getBoundingClientRect&&card.getBoundingClientRect();
         for(var i=0;i<Math.min(50,popups.length);i++){
           var n=popups[i];
           if(!n.getBoundingClientRect||typeof getComputedStyle!=='function')continue;
           if(n.closest&&n.closest('[hidden],[aria-hidden="true"]'))continue;
           var r=n.getBoundingClientRect(),s=getComputedStyle(n);
           if(r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0'){
-            open=true;break;
+            // An internal list or accordion is not a floating popup. Only
+            // release clipping for an expanded popup trigger or an actual
+            // floating/overflowing menu, not every visible listbox.
+            var trigger=n.matches&&n.matches('[aria-haspopup][aria-expanded="true"]');
+            var outside=bounds&&(r.left<bounds.left-2||r.right>bounds.right+2||r.top<bounds.top-2||r.bottom>bounds.bottom+2);
+            if(trigger||outside||s.position==='absolute'||s.position==='fixed'){open=true;break;}
           }
         }
       }catch(_){}
@@ -602,16 +609,18 @@
       var rect=card.getBoundingClientRect();
       if(rect.width<120||rect.height<40)return;
       function opaque(color){return /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(color||'');}
-      var nodes=card.querySelectorAll('div,article,section'),surfaces=[],best=null;
-      for(var i=0;i<Math.min(nodes.length,320);i++){
+      // Google uses custom elements as well as ordinary div wrappers.
+      var nodes=card.querySelectorAll('*'),surfaces=[],best=null;
+      for(var i=0;i<Math.min(nodes.length,600);i++){
         var node=nodes[i],p=node,depth=0;
-        while(p&&p!==card&&depth<=9){p=p.parentElement;depth++;}
-        if(p!==card||depth>9||!node.getBoundingClientRect||!node.setAttribute)continue;
-        if(node.hasAttribute&&(node.hasAttribute('tabindex')||node.hasAttribute('contenteditable')))continue;
+        while(p&&p!==card&&depth<=14){p=p.parentElement;depth++;}
+        if(p!==card||depth>14||!node.getBoundingClientRect||!node.setAttribute)continue;
+        if(/^(A|BUTTON|INPUT|TEXTAREA|SELECT|IMG|SVG|VIDEO|CANVAS|IFRAME|PICTURE|LABEL|SPAN|P|H[1-6])$/i.test(node.tagName||''))continue;
+        if(node.hasAttribute&&(node.hasAttribute('contenteditable')||node.hasAttribute('tabindex')&&node.getAttribute&&node.getAttribute('tabindex')!=='-1'))continue;
         if(node.closest&&node.closest('button,a,[role="button"],[role="menu"],[role="dialog"],[role="listbox"]'))continue;
         var r=node.getBoundingClientRect(),s=getComputedStyle(node);
-        if(r.width<rect.width*.86||r.height<Math.min(60,rect.height*.42)||
-           r.left<rect.left-5||r.right>rect.right+5||r.top<rect.top-5||r.bottom>rect.bottom+5||
+        if(r.width<rect.width*.86||r.height<Math.min(48,rect.height*.38)||
+           r.left<rect.left-8||r.right>rect.right+8||r.top<rect.top-8||r.bottom>rect.bottom+8||
            s.position==='fixed'||s.position==='absolute'||s.backgroundImage!=='none')continue;
         if(r.height>=rect.height*.85&&r.width>=rect.width*.9)node.setAttribute(edgeMarker,'1');
         if(!opaque(s.backgroundColor))continue;
@@ -634,6 +643,20 @@
              inner.depth>best.depth)best=inner;
         }
       }
+      // A near-full-width content surface can stop at an 8px native spacer.
+      // Prefer it to the shell even when a nested custom element has a
+      // slightly smaller width or height.
+      if(best){
+        var base=best;
+        for(var k=0;k<surfaces.length;k++){
+          var inner=surfaces[k];
+          if(inner.color!==base.color&&inner.depth>base.depth&&base.node.contains&&base.node.contains(inner.node)&&
+             inner.rect.width>=rect.width*.92&&inner.rect.height>=rect.height*.70&&
+             inner.rect.top<=rect.top+16&&inner.rect.bottom>=rect.bottom-24){
+            if(best===base||inner.area>best.area)best=inner;
+          }
+        }
+      }
       var color=best?best.color:opaque(native)?native:null;
       // Fallback: use the native opaque color of nearby standard result cards.
       // No translucent second background when a result has no own surface.
@@ -643,7 +666,11 @@
       for(var k=0;k<surfaces.length;k++){
         var entry=surfaces[k];
         var broad=entry.rect.width>=rect.width*.90&&entry.rect.height>=rect.height*.62;
-        if(entry.node=== (best&&best.node)||entry.color===color||
+        // Flatten broad structural layers of either color. This also covers
+        // a native background on the last question row or spacer when it
+        // spans the card; leave smaller controls and gradient fades intact.
+        if(entry.node===(best&&best.node)||entry.color===color||
+           (broad&&entry.rect.top<=rect.top+18&&entry.rect.bottom>=rect.bottom-28)||
            (broad&&best&&entry.node.contains&&entry.node.contains(best.node))){
           entry.node.setAttribute(surfaceMarker,'1');
           if(broad)entry.node.setAttribute(panelMarker,'1');
@@ -663,6 +690,7 @@
         clearGoogleMarkers(panelMarker,panelSelector);
         clearGoogleMarkers(shellMarker,shellSelector);
         clearGoogleMarkers(openMarker,openSelector);
+        clearGoogleMarkers(firstMarker,firstSelector);
         var selected=[];
         // Preserve DOM order, links, contents and labels.
         for(var j=0;j<Math.min(500,candidates.length);j++){
@@ -687,6 +715,12 @@
         // Measure the native layout before applying the outer card CSS.
         selected.forEach(function(el){try{unifyGoogleSurface(el);}catch(_){}});
         selected.forEach(function(el){el.setAttribute(marker,'1');updateGooglePopup(el);});
+        // DOM order, not candidate grouping, determines the first visible card.
+        var first=selected[0];
+        for(var t=1;t<selected.length;t++){
+          if(first&&first.compareDocumentPosition&&(first.compareDocumentPosition(selected[t])&2))first=selected[t];
+        }
+        if(first)first.setAttribute(firstMarker,'1');
       }catch(_){}
     }
     var googleStyle=function(){
@@ -696,12 +730,14 @@
           var style=document.createElement('style');style.id=styleId;
           style.textContent=[
             cardSelector+' {border-radius:14px!important;margin:0 10px 10px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:0!important;box-shadow:none!important;box-sizing:border-box!important;background-clip:padding-box!important;}',
+            cardSelector+firstSelector+' {margin-top:10px!important;}',
             cardSelector+shellSelector+' {background-color:var(--zw-google-surface)!important;background-image:none!important;}',
             cardSelector+' '+panelSelector+' {border-radius:0!important;border-color:transparent!important;box-shadow:none!important;background-clip:padding-box!important;}',
             cardSelector+':not('+openSelector+') {overflow:hidden!important;}',
             cardSelector+':not('+openSelector+') '+panelSelector+' {overflow:visible!important;}',
             cardSelector+openSelector+','+cardSelector+openSelector+' '+panelSelector+' {overflow:visible!important;}',
             cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:0!important;}',
+            cardSelector+openSelector+' '+surfaceSelector+','+cardSelector+openSelector+' '+edgeSelector+' {border-radius:14px!important;}',
             cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:0!important;background-clip:padding-box!important;}',
             cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
             cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
