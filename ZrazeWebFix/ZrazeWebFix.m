@@ -127,6 +127,7 @@ static NSString *L(NSString *ru, NSString *en) { return Russian() ? ru : en; }
 // No executable code, URLs, credentials, or security configuration is accepted.
 static NSString *const PolicyURL=@"https://raw.githubusercontent.com/zrazefine/ten15ios/zrazewebfix/ZrazeWebFix/patch-policy.json";
 static const NSUInteger PolicyLimit=16384;
+static NSUInteger PolicyEpoch=0;
 static NSArray *KnownGroups(void){return @[@"javascript",@"webapi",@"css",@"profiles"];}
 static BOOL PolicyInteger(id value,NSInteger min,NSInteger max){
     if(![value isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID())return NO;
@@ -178,10 +179,12 @@ static NSString *AcceptPolicy(NSData *data){
 static BOOL RollbackPolicy(void){
     NSDictionary *previous=ValidatePolicy(PolicyState()[@"previous"]);
     if(!previous)return NO;
+    PolicyEpoch++;
     [Defaults() setObject:@{@"active":previous,@"highest":@(HighestPolicy())} forKey:PolicyStateKey];
     return YES;
 }
 static void ResetPolicy(void){
+    PolicyEpoch++;
     [Defaults() setObject:@{@"active":BundledPolicy(),@"highest":@(HighestPolicy())} forKey:PolicyStateKey];
 }
 static NSArray *MergeDisabled(NSArray *local,NSArray *remote){
@@ -192,6 +195,7 @@ static NSArray *MergeDisabled(NSArray *local,NSArray *remote){
 @property(nonatomic,strong) NSMutableData *data;
 @property(nonatomic,copy) void (^finish)(NSString *);
 @property(nonatomic) BOOL validResponse;
+@property(nonatomic) NSUInteger epoch;
 @end
 @implementation ZWPolicyFetch
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler {
@@ -208,7 +212,7 @@ static NSArray *MergeDisabled(NSArray *local,NSArray *remote){
     [self.data appendData:data];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    NSString *status=(!error&&self.validResponse)?AcceptPolicy(self.data):@"network";
+    NSString *status=self.epoch!=PolicyEpoch?@"discarded":((!error&&self.validResponse)?AcceptPolicy(self.data):@"network");
     void (^done)(NSString *)=self.finish;self.finish=nil;
     [session finishTasksAndInvalidate];
     if(done)done(status);
@@ -231,7 +235,7 @@ static void CheckPolicy(BOOL manual,void (^done)(NSString *)){
     c.HTTPShouldSetCookies=NO;c.HTTPCookieStorage=nil;c.URLCredentialStorage=nil;c.URLCache=nil;
     c.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
     c.timeoutIntervalForRequest=12;c.timeoutIntervalForResource=20;
-    ZWPolicyFetch *delegate=[ZWPolicyFetch new];delegate.data=[NSMutableData data];
+    ZWPolicyFetch *delegate=[ZWPolicyFetch new];delegate.data=[NSMutableData data];delegate.epoch=PolicyEpoch;
     delegate.finish=^(NSString *status){PolicyChecking=NO;if(done)done(status);};
     NSURLSession *session=[NSURLSession sessionWithConfiguration:c delegate:delegate delegateQueue:NSOperationQueue.mainQueue];
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:PolicyURL]];
@@ -336,12 +340,16 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
             @[@"css",@"CSS",L(@"Совместимые свойства оформления",@"Compatible style properties")],
             @[@"profiles",L(@"Профили сайтов",@"Site profiles"),L(@"Экспериментальные исправления",@"Experimental workarounds")]
         ];
-        for(NSArray *a in groups) [r addObject:ZWRow(a[0],a[1],a[2],@"switch",![DisabledGroups() containsObject:a[0]])];
+        for(NSArray *a in groups){
+            BOOL remote=[ActivePolicy()[@"disabledGroups"] containsObject:a[0]];
+            [r addObject:ZWRow(a[0],a[1],remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):a[2],remote?@"info":@"switch",!remote&&![DisabledGroups() containsObject:a[0]])];
+        }
     }else if(page==1){
         [r addObject:ZWRow(@"host",L(@"Текущий сайт",@"Current site"),self.host.length?self.host:L(@"Нет веб-страницы",@"No web page"),@"info",NO)];
         if(self.host.length){
             [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
-            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),@"switch",![DisabledProfiles() containsObject:self.host])];
+            BOOL remote=[ActivePolicy()[@"disabledProfiles"] containsObject:self.host];
+            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
             if(ModeHostAllowed(self.host)){
                 NSString *mode=SiteMode(self.host);
                 NSString *name=[mode isEqualToString:@"desktop"]?L(@"Настольная",@"Desktop"):[mode isEqualToString:@"mobile"]?L(@"Мобильная",@"Mobile"):L(@"Как в приложении",@"App default");
@@ -400,7 +408,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     NSString *key=self.rows[sender.tag][@"id"];
     if([key isEqualToString:@"enabled"])[Defaults() setBool:sender.on forKey:EnabledKey];
     else if([key isEqualToString:@"autoUpdates"]){
-        [Defaults() setBool:sender.on forKey:AutoUpdatesKey];
+        [Defaults() setBool:sender.on forKey:AutoUpdatesKey];if(!sender.on)PolicyEpoch++;
         __weak typeof(self) weakSelf=self;
         if(sender.on)CheckPolicy(NO,^(NSString *status){if([status isEqualToString:@"updated"]){weakSelf.changed=YES;[weakSelf refresh];}});
     }
