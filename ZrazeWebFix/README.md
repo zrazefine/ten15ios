@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.5 (beta candidate)
+# ZrazeWebFix 0.5.14 Beta
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -58,44 +58,16 @@ The device screenshots confirm document execution and 22 applied patches in 0.5.
 
 ## 0.5.3
 
-Optional cosmetic refresh for classic Google web search results on exact Google domains, scoped to /search and known result containers. Disable the site profile or CSS group to restore the previous appearance after restarting. Native Google app interface and server-selected search layout are not replaced. Official OpenAI/Google authentication hosts and ChatGPT /auth routes are excluded from JavaScript patch injection. Region eligibility remains a server decision; no country, identity, network or authentication checks are altered. Device appearance and ChatGPT compatibility remain unverified.
+Official OpenAI/Google authentication hosts and ChatGPT /auth routes are excluded from JavaScript patch injection. Region eligibility remains a server decision.
 
 ## 0.5.4
 
-Adds ChatGPT-scoped native-backed TextDecoderStream, TextEncoderStream, and ReadableStream iteration helpers when missing. Requires native stream primitives. New local diagnostics exercise UTF-8 streaming without network requests. These compatibility improvements are independent of authentication, which remains untouched. They do not fix or override unsupported_country or establish that a live ChatGPT page works on iOS 15.5. Google appearance and GitHub compatibility from previous versions are retained.
+Adds ChatGPT-scoped native-backed TextDecoderStream, TextEncoderStream, and ReadableStream iteration helpers when missing. Requires native stream primitives. New local diagnostics exercise UTF-8 streaming without network requests. These compatibility improvements are independent of authentication, which remains untouched. They do not fix or override unsupported_country or establish that a live ChatGPT page works on iOS 15.5. GitHub compatibility is retained.
 
-## 0.5.5 regression recovery candidate
+## 0.5.5 compatibility changes
 
-Rebase core compatibility on 0.5.2, retain login exclusions, make ChatGPT stream experiments opt-in and off by default, and provide separate Google appearance controls. Broaden Google legacy result selectors, insert the stylesheet independently of whether matching nodes exist at document start, and report matched nodes on demand. These changes do not prove the cause of the reported GitHub failure; live-device tests remain necessary. Google native UI and server-provided layouts cannot be replaced by this stylesheet. Authentication and region checks remain untouched. Existing user settings are preserved; use the existing reset settings action if desired, followed by app restart.
+Rebase core compatibility on 0.5.2, retain login exclusions, and keep ChatGPT stream experiments opt-in and off by default. Existing user settings are preserved.
 
-## 0.5.6
+## 0.5.14
 
-Adds Google search structure diagnostics to identify unsupported legacy markup: bounded counts of fixed selectors, linked headings, frame count, parent/grandparent tag categories, document and stylesheet status. No page text, search queries, URLs or arbitrary attributes are collected. Existing site compatibility and styling rules are unchanged. The report is local and is opened manually in the Tests tab.
-
-## 0.5.7
-
-Minimal card appearance based on concept 1, using modern Google .MjjYud and .g wrappers in #rso, #main and #search. Styles existing linked heading containers only, avoids nested card duplication, handles dynamically inserted results, preserves original colors, content, ordering, links and advertising labels. The diagnostic now shows styled blocks / candidate blocks. GitHub and ChatGPT helpers unchanged. Native browser chrome cannot be restyled through this feature; device appearance is unverified.
-
-## 0.5.8
-
-Unifies large plain Google result surfaces using their existing computed background colors and removes duplicate outer padding. Keeps small and interactive backgrounds, media, links, and labels intact. Adds side spacing and consistent rounding. Changes only Google appearance; device rendering remains to be verified.
-
-## 0.5.9
-
-Google cards now clip protruding rectangular corners in their normal state and suppress duplicate borders on full-size structural wrappers. Focused controls and open menu/dialog containers retain overflow visibility. Partial-height separators and other site profiles remain unchanged. Actual device rendering and interactive menus must still be checked.
-
-## 0.5.10
-
-Google appearance uses a single native rounded result panel rather than painting a second background and border around it. Native layout measurements are taken before applying card styles. Outer wrappers with a detected native panel are transparent and do not clip interactive content. Actual rendering on device is not yet verified. Other site profiles are unchanged.
-
-## 0.5.11
-
-Google special result modules (related questions and overview-like cards) receive the same corner treatment as ordinary results. Clip native panel and wrapper corners when no popup is visibly open. Ordinary expanded questions retain rounding, while actual opened menus are allowed overflow. Adds a synthetic WebKit screenshot pixel test and interaction checks; this is not a test of live Google on an iOS device. Other site profiles remain unchanged.
-
-## 0.5.12
-
-Google cards use one sampled native background across the complete card, including the bottom edge of shorter nested content panels. Structural backgrounds are flattened selectively, with no synthetic translucent fallback and no additional border. Consistent result spacing. Regression fixtures now reproduce mismatched shell colors and test corner and top/bottom pixel colors. Device rendering is not yet verified. Other site profiles unchanged.
-
-## 0.5.13
-
-Restores 10px spacing above the first Google search card. Handles custom structural elements and passive tabindex=-1 surfaces, and samples nearly full-height content panels to unify the colors at card edges. Inline lists no longer disable corner clipping. Adds screenshot-inspired WebKit regression fixtures for first-card spacing, native custom elements, mismatched colors and inline lists. Live Google rendering on iOS remains unverified. Other site profiles unchanged.
+Removes experimental search page styling, its settings, diagnostics and rendering fixtures entirely. All other compatibility helpers, site profiles, and authentication exclusions remain unchanged. Actual device behavior should be checked after replacing the library and restarting the host app.
