@@ -1,4 +1,4 @@
-name: Build ZrazeWebFix 0.5.6 beta
+name: Build ZrazeWebFix 0.5.7 beta
 on:
   workflow_dispatch:
   push:
@@ -60,7 +60,7 @@ jobs:
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.5.6-beta
+          name: ZrazeWebFix-0.5.7-beta
           path: |
             ZrazeWebFix/output/ZrazeWebFix.dylib
             ZrazeWebFix/output/Popover-LICENSE.txt
