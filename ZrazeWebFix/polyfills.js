@@ -554,25 +554,71 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v2';
-    var selector='#rso .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0, #search .MjjYud > .g';
+    var styleId='zw-google-search-style-v3';
+    // The device report found modern blocks and #rso, but no #search.
+    // Accept either modern wrapper directly, and also the old mobile layout.
+    var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
+    var marker='data-zw-google-card';
+    var cardSelector='['+marker+'="1"]';
+    var titleSelector='h3, [role="heading"]';
+    function markGoogleCards(){
+      try{
+        if(!document.querySelectorAll)return;
+        var candidates=document.querySelectorAll(selector),marked=document.querySelectorAll(cardSelector);
+        for(var i=0;i<Math.min(500,marked.length);i++){
+          if(marked[i].removeAttribute)marked[i].removeAttribute(marker);
+        }
+        var selected=[];
+        // Prefer the outer existing result wrapper to avoid double padding.
+        // Do not change DOM order, links, contents, labels or visibility.
+        for(var j=0;j<Math.min(500,candidates.length);j++){
+          var el=candidates[j];
+          if(!el||!el.querySelector||!el.setAttribute||!el.querySelector('a[href]')||!el.querySelector(titleSelector))continue;
+          if(selected.some(function(p){return p.contains(el);}))continue;
+          el.setAttribute(marker,'1');selected.push(el);
+        }
+      }catch(_){}
+    }
     var googleStyle=function(){
       try{
-        if(!document.head||!document.getElementById||document.getElementById(styleId))return;
-        var style=document.createElement('style');style.id=styleId;
-        style.textContent=[
-          '#rso .g,#main .Gx5Zad,#main .ZINbbc,#main .egMi0,#search .MjjYud > .g {border-radius:12px!important;margin-block:8px 14px!important;padding:12px 14px!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;}',
-          '#rso .g h3,#main .Gx5Zad .vvjwJb,#main .ZINbbc .vvjwJb,#main .egMi0 h3,#main .egMi0 .vvjwJb {font-size:20px!important;line-height:1.35!important;font-weight:500!important;}',
-          '#rso .g .VwiC3b,#main .Gx5Zad .BNeawe,#main .ZINbbc .BNeawe,#main .egMi0 .BNeawe {line-height:1.5!important;overflow-wrap:break-word;}',
-          '@media(min-width:768px){#rso .g,#main .Gx5Zad,#main .ZINbbc,#main .egMi0{max-width:780px;}}',
-          '@media(max-width:480px){#rso .g,#main .Gx5Zad,#main .ZINbbc,#main .egMi0{padding:10px 12px!important;}}'
-        ].join('\n');
-        document.head.appendChild(style);applied.push('Google.searchAppearance');
+        if(!document.head||!document.getElementById)return;
+        if(!document.getElementById(styleId)){
+          var style=document.createElement('style');style.id=styleId;
+          style.textContent=[
+            cardSelector+' {border-radius:14px!important;margin:8px 0 12px!important;padding:14px 14px!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;background-color:rgba(128,128,128,.055)!important;}',
+            cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
+            cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
+            cardSelector+' a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
+            '@media(min-width:768px){'+cardSelector+'{max-width:780px;padding:16px 18px!important;}}',
+            '@media(max-width:480px){'+cardSelector+'{padding:12px!important;margin:8px 0 10px!important;}}'
+          ].join('\n');
+          document.head.appendChild(style);applied.push('Google.searchAppearance');
+        }
+        markGoogleCards();
       }catch(_){}
     };
     googleStyle();
     if(document.readyState==='loading'&&typeof document.addEventListener==='function')
       document.addEventListener('DOMContentLoaded',googleStyle,{once:true});
+    // Track dynamically loaded results; observe child changes only.
+    // Attribute styling itself cannot trigger this observer.
+    if(typeof MutationObserver==='function'&&typeof window.setTimeout==='function'){
+      var timer=null;
+      function watchGoogle(){
+        try{
+          var root=document.getElementById('main')||document.getElementById('rso')||document.body;
+          if(!root)return;
+          var observer=new MutationObserver(function(){
+            if(timer!==null)return;
+            timer=window.setTimeout(function(){timer=null;googleStyle();},150);
+          });
+          observer.observe(root,{childList:true,subtree:true});
+        }catch(_){}
+      }
+      if(document.readyState==='loading'&&typeof document.addEventListener==='function')
+        document.addEventListener('DOMContentLoaded',watchGoogle,{once:true});
+      else watchGoogle();
+    }
     // On-demand structural diagnostics only. Fixed selectors, counts and
     // allowlisted tag categories; no text, hrefs, arbitrary attributes or HTML.
     function googleCount(css){
@@ -599,7 +645,7 @@
         else if(document.contentType==='text/plain')kind='text';
       }catch(_){}
       return {
-        installed:!!document.getElementById(styleId),matches:googleCount(selector),
+        installed:!!document.getElementById(styleId),matches:googleCount(cardSelector),candidates:googleCount(selector),
         kind:kind,ready:document.readyState==='complete'?'complete':document.readyState==='interactive'?'interactive':'loading',
         body:!!document.body,styleSheet:!!(document.getElementById(styleId)&&document.getElementById(styleId).sheet),
         rso:googleCount('#rso'),search:googleCount('#search'),main:googleCount('#main'),
