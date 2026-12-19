@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.2 (beta candidate)
+# ZrazeWebFix 0.5.3 (beta candidate)
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -55,3 +55,7 @@ Register document-start page-world scripts before WKWebView initialization and v
 ## 0.5.2 compatibility changes
 
 The device screenshots confirm document execution and 22 applied patches in 0.5.1 but do not establish the cause of the GitHub error screen. Add a geometry-based Element.checkVisibility fallback and a GitHub-scoped Popover API fallback (OddBird @oddbird/popover-polyfill 0.7.2, embedded at build time, license included). The official GitHub support table documents these APIs. No JavaScript is fetched by visited pages. Add main-page HTTP status diagnostics using Navigation Timing when available or an existing public delegate callback, with unknown/possibly stale states shown explicitly. This is diagnostic only; it does not alter HTTP responses, session state, security, or navigation policy. Real-device compatibility remains unverified. New code requires replacing the dylib; policy updates cannot deliver executable patches.
+
+## 0.5.3
+
+Optional cosmetic refresh for classic Google web search results on exact Google domains, scoped to /search and known result containers. Disable the site profile or CSS group to restore the previous appearance after restarting. Native Google app interface and server-selected search layout are not replaced. Official OpenAI/Google authentication hosts and ChatGPT /auth routes are excluded from JavaScript patch injection. Region eligibility remains a server decision; no country, identity, network or authentication checks are altered. Device appearance and ChatGPT compatibility remain unverified.
