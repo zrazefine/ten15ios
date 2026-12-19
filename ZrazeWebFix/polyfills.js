@@ -479,6 +479,74 @@
       }
     }
   }
+  // Chat page only: local stream helpers built from native WebKit primitives.
+  // Never intercept fetch, auth, cookies, headers, requests, or response contents.
+  if(profile==='ChatGPT'&&groupEnabled('profiles')&&groupEnabled('webapi')&&
+     disabledProfiles.indexOf(host)<0&&location.protocol==='https:'&&
+     (host==='chatgpt.com'||host==='chat.openai.com')&&typeof window!=='undefined'){
+    activeGroup='webapi';
+    if(typeof TransformStream==='function'&&typeof TextDecoder==='function'){
+      install(window,'TextDecoderStream',function TextDecoderStream(label,options){
+        if(!new.target)throw new TypeError('Expected constructor');
+        var decoder=new TextDecoder(label,options);
+        var stream=new TransformStream({
+          transform:function(chunk,controller){
+            var value=decoder.decode(chunk,{stream:true});
+            if(value)controller.enqueue(value);
+          },
+          flush:function(controller){var value=decoder.decode();if(value)controller.enqueue(value);}
+        });
+        O.defineProperties(this,{
+          readable:{value:stream.readable},writable:{value:stream.writable},
+          encoding:{value:decoder.encoding},fatal:{value:decoder.fatal},ignoreBOM:{value:decoder.ignoreBOM}
+        });
+      });
+    }
+    if(typeof TransformStream==='function'&&typeof TextEncoder==='function'){
+      install(window,'TextEncoderStream',function TextEncoderStream(){
+        if(!new.target)throw new TypeError('Expected constructor');
+        var encoder=new TextEncoder(),pending='';
+        var stream=new TransformStream({
+          transform:function(chunk,controller){
+            if(typeof chunk==='symbol')throw new TypeError('Expected text');
+            var text=pending+String(chunk);pending='';
+            var last=text.charCodeAt(text.length-1);
+            if(last>=0xD800&&last<=0xDBFF){pending=text.slice(-1);text=text.slice(0,-1);}
+            if(text)controller.enqueue(encoder.encode(text));
+          },
+          flush:function(controller){if(pending)controller.enqueue(encoder.encode(pending));pending='';}
+        });
+        O.defineProperties(this,{readable:{value:stream.readable},writable:{value:stream.writable},encoding:{value:'utf-8'}});
+      });
+    }
+    if(typeof ReadableStream==='function'&&typeof ReadableStream.prototype.getReader==='function'&&
+       typeof Symbol==='function'&&Symbol.asyncIterator){
+      var streamPrototype=ReadableStream.prototype;
+      install(streamPrototype,'values',function(options){
+        var preventCancel=!!(options&&options.preventCancel);
+        var reader=this.getReader(),finished=false,queue=Promise.resolve();
+        function release(){if(!finished){finished=true;reader.releaseLock();}}
+        function enqueue(operation){
+          var next=queue.then(operation);queue=next.then(function(){},function(){});return next;
+        }
+        var iterator={
+          next:function(){return enqueue(function(){
+            if(finished)return {value:undefined,done:true};
+            return reader.read().then(function(result){if(result.done)release();return result;},function(error){release();throw error;});
+          });},
+          return:function(value){return enqueue(function(){
+            if(finished)return {value:value,done:true};
+            if(preventCancel){release();return {value:value,done:true};}
+            return reader.cancel(value).then(function(){release();return {value:value,done:true};},function(error){release();throw error;});
+          });}
+        };
+        iterator[Symbol.asyncIterator]=function(){return this;};return iterator;
+      });
+      if(typeof streamPrototype[Symbol.asyncIterator]!=='function'&&typeof streamPrototype.values==='function'){
+        try{O.defineProperty(streamPrototype,Symbol.asyncIterator,{value:streamPrototype.values,configurable:true,writable:true});applied.push('ReadableStream.asyncIterator');}catch(_){}
+      }
+    }
+  }
   // Cosmetic refresh of classic Google web search, not the native Google app.
   // Leave search queries, ranking, links, consent, labels, and controls intact.
   if(profile==='Google'&&groupEnabled('profiles')&&groupEnabled('css')&&
