@@ -398,6 +398,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
         [r addObject:ZWRow(@"report",L(@"Применённые исправления",@"Applied patches"),L(@"Локальный отчёт текущей страницы",@"Local report for the current page"),@"action",NO)];
         [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Названия исправлений и счётчики ошибок",@"Patch names and error counts"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
+        [r addObject:ZWRow(@"recoveryStatus",L(@"Состояние защиты",@"Recovery status"),RecoveryActive()?L(@"Активна",@"Active"):L(@"Обычный режим",@"Normal mode"),@"info",NO)];
         [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
     }else{
         [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.4 · Experimental",@"info",NO)];
@@ -633,7 +634,9 @@ static void Setup(WKWebView *view) {
     if(!Enabled())return;
     CheckPolicy(NO,nil);
     WKUserContentController *controller=view.configuration.userContentController;
-    if (!controller||objc_getAssociatedObject(controller,&ScriptKey)||!BeginInstallation())return;
+    if (!controller)return;
+    if(objc_getAssociatedObject(controller,&ScriptKey)){InstallModeHook(view.navigationDelegate);return;}
+    if(!BeginInstallation())return;
     BOOL success=NO;
     @try {
         NSString *source=ScriptSource();
@@ -678,6 +681,7 @@ static void Swap(SEL original,SEL replacement) {
 __attribute__((constructor)) static void ZWStart(void) {
     @autoreleasepool {
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion<15) return;
+        if(![NSBundle.mainBundle.bundlePath.pathExtension isEqualToString:@"app"])return;
         Swap(@selector(initWithFrame:configuration:),@selector(zw_initWithFrame:configuration:));
         Swap(@selector(initWithCoder:),@selector(zw_initWithCoder:));
         Swap(@selector(setNavigationDelegate:),@selector(zw_setNavigationDelegate:));
