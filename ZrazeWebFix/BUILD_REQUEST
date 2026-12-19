@@ -6,3 +6,5 @@ Retry after CoreGraphics linker fix.
 Retry after lipo verification syntax fix.
 
 Build 0.5.1: early page-world injection and missing APIs.
+
+Build 0.5.2: visibility, GitHub popover compatibility and HTTP diagnostics.
