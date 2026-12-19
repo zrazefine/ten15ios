@@ -7,12 +7,17 @@
 static NSString *const EnabledKey = @"org.zrazefine.webfix.enabled";
 static NSString *const BlockedKey = @"org.zrazefine.webfix.blocked";
 static NSString *const DiagnosticsKey = @"org.zrazefine.webfix.diagnostics";
+static NSString *const DisabledProfilesKey = @"org.zrazefine.webfix.disabledProfiles";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey;
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static BOOL Enabled(void) { return [Defaults() objectForKey:EnabledKey] == nil || [Defaults() boolForKey:EnabledKey]; }
 static NSArray<NSString *> *Blocked(void) {
     id a = [Defaults() objectForKey:BlockedKey];
+    return [a isKindOfClass:NSArray.class] ? a : @[];
+}
+static NSArray<NSString *> *DisabledProfiles(void) {
+    id a=[Defaults() objectForKey:DisabledProfilesKey];
     return [a isKindOfClass:NSArray.class] ? a : @[];
 }
 static BOOL Russian(void) {
@@ -24,7 +29,7 @@ static BOOL Russian(void) {
 static NSString *L(NSString *ru, NSString *en) { return Russian() ? ru : en; }
 static NSString *ScriptSource(void) {
     NSDictionary *config = @{@"enabled":@(Enabled()), @"blocked":Blocked(),
-        @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey])};
+        @"diagnostics":@([Defaults() boolForKey:DiagnosticsKey]), @"disabledProfiles":DisabledProfiles()};
     NSData *json = [NSJSONSerialization dataWithJSONObject:config options:0 error:nil];
     NSString *settings = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     NSString *script = [[NSString alloc] initWithBytes:zw_script_bytes length:zw_script_length encoding:NSUTF8StringEncoding];
@@ -89,8 +94,16 @@ static void RestartNotice(WKWebView *view) {
             [Defaults() setObject:hosts forKey:BlockedKey];RestartNotice(view);
         }]];
     }
+    if (host.length) {
+        BOOL profileOff=[DisabledProfiles() containsObject:host];
+        [a addAction:[UIAlertAction actionWithTitle:profileOff?L(@"Включить профиль сайта",@"Enable site profile"):L(@"Отключить профиль сайта",@"Disable site profile") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
+            NSMutableArray *hosts=[DisabledProfiles() mutableCopy];
+            if ([hosts containsObject:host]) [hosts removeObject:host]; else [hosts addObject:host];
+            [Defaults() setObject:hosts forKey:DisabledProfilesKey];RestartNotice(view);
+        }]];
+    }
     [a addAction:[UIAlertAction actionWithTitle:L(@"Проверка возможностей",@"Capability test") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        NSString *js=@"(function(){var t={'Object.hasOwn':typeof Object.hasOwn==='function','Array.at':typeof Array.prototype.at==='function','Array.findLast':typeof Array.prototype.findLast==='function','Array.toSorted':typeof Array.prototype.toSorted==='function','Promise.withResolvers':typeof Promise.withResolvers==='function','URL.canParse':typeof URL.canParse==='function','Object.groupBy':typeof Object.groupBy==='function','CSS :has':CSS.supports('selector(:has(*))'),'CSS container queries':CSS.supports('container-type:inline-size'),'CSS subgrid':CSS.supports('grid-template-columns:subgrid')};return Object.keys(t).map(function(k){return (t[k]?'✓ ':'— ')+k;}).join('\\n');})()";
+        NSString *js=@"(function(){var t={'Object.hasOwn':typeof Object.hasOwn==='function','Array.at':typeof Array.prototype.at==='function','Array.findLast':typeof Array.prototype.findLast==='function','Array.toSorted':typeof Array.prototype.toSorted==='function','Promise.withResolvers':typeof Promise.withResolvers==='function','URL.canParse':typeof URL.canParse==='function','Object.groupBy':typeof Object.groupBy==='function','requestIdleCallback':typeof window.requestIdleCallback==='function','cancelIdleCallback':typeof window.cancelIdleCallback==='function','CSS :has':CSS.supports('selector(:has(*))'),'CSS container queries':CSS.supports('container-type:inline-size'),'CSS subgrid':CSS.supports('grid-template-columns:subgrid')};return Object.keys(t).map(function(k){return (t[k]?'✓ ':'— ')+k;}).join('\\n');})()";
         [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
             NSString *report=([result isKindOfClass:NSString.class] && !error)?result:L(@"Не удалось проверить эту страницу.",@"This page could not be tested.");
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.45*NSEC_PER_SEC)),dispatch_get_main_queue(),^{Notice(view,L(@"Диагностика",@"Diagnostics"),report);});
@@ -106,7 +119,7 @@ static void RestartNotice(WKWebView *view) {
         [Defaults() setObject:next forKey:LanguageKey];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить настройки",@"Reset settings") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-        for (NSString *key in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey]) [Defaults() removeObjectForKey:key];
+        for (NSString *key in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey]) [Defaults() removeObjectForKey:key];
         RestartNotice(view);
     }]];
     [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
