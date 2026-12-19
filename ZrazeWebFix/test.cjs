@@ -228,23 +228,46 @@ console.log('Visibility and scoped UI integration fixtures passed.');
 
 // Google cosmetic profile: no modifications to login or unrelated pages.
 function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=false,googleLook=true){
-  const nodes=[],listeners={};
+  const nodes=[],listeners={},candidates=[];
   let ready=!late;
+  function candidate(parent,hasLink=true,hasTitle=true){
+    const attrs={};
+    const node={tagName:'DIV',parentElement:parent,attrs,
+      querySelector(s){return (s==='a[href]'?hasLink:hasTitle)?{}:null;},
+      setAttribute(k,v){attrs[k]=v;},removeAttribute(k){delete attrs[k];},
+      contains(n){for(let p=n;p;p=p.parentElement){if(p===this)return true;}return false;}};
+    candidates.push(node);return node;
+  }
+  const first=candidate(null),nested=candidate(first),second=candidate(null),nonResult=candidate(null,false,true);
   const head={appendChild(n){nodes.push(n);}};
   const document={head:late?null:head,readyState:late?'loading':'complete',
-    contentType:'text/html',body:{},querySelectorAll(selector){if(!ready)return [];if(selector==='h2,h3,[role="heading"]')return [{parentElement:{tagName:'A',parentElement:{tagName:'DIV'}},closest(){return {};}}];if(selector==='iframe'||selector==='#rso')return [];return [{},{}];},getElementById(id){return nodes.find(n=>n.id===id);},
+    contentType:'text/html',body:{},
+    querySelectorAll(selector){
+      if(!ready)return [];
+      if(selector==='h2,h3,[role="heading"]')return [{parentElement:{tagName:'A',parentElement:{tagName:'DIV'}},closest(){return {};}}];
+      if(selector==='[data-zw-google-card="1"]')return candidates.filter(n=>n.attrs['data-zw-google-card']==='1');
+      if(selector.startsWith('#rso .MjjYud'))return candidates;
+      if(selector==='iframe'||selector==='#rso')return [];
+      return [{},{}];
+    },
+    getElementById(id){return nodes.find(n=>n.id===id);},
     createElement(tag){return {tag,style:{}};},addEventListener(n,fn){listeners[n]=fn;}};
   const window={};
   const ctx=vm.createContext({URL:class extends URL {},console,window,document,
     location:{protocol:'https:',hostname:host,pathname:path},
     ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,disabledProfiles:profiles,diagnostics:true,googleLook}});
   vm.runInContext(script,ctx);
-  return {nodes,window,ready(){ready=true;document.head=head;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
+  return {nodes,window,first,nested,second,nonResult,ready(){ready=true;document.head=head;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
 }
 const googleLook=googleAppearanceFixture('www.google.com');
 assert.equal(googleLook.nodes.length,1);
 const structure=googleLook.window.__ZWGoogleAppearanceV2();
 assert.equal(structure.matches,2);
+assert.equal(structure.candidates,4);
+assert.equal(googleLook.first.attrs['data-zw-google-card'],'1');
+assert.equal(googleLook.second.attrs['data-zw-google-card'],'1');
+assert.equal(googleLook.nested.attrs['data-zw-google-card'],undefined);
+assert.equal(googleLook.nonResult.attrs['data-zw-google-card'],undefined);
 assert.equal(structure.kind,'html');
 assert.equal(structure.linked,1);
 assert.equal(structure.parents.A,1);
@@ -254,7 +277,9 @@ assert.equal(structure.frames,0);
 assert.ok(!JSON.stringify(structure).includes('href'));
 assert.equal(googleAppearanceFixture('github.com').window.__ZWGoogleAppearanceV2,undefined);
 assert.equal(googleAppearanceFixture('google.ru','/search',[],[],false,false).nodes.length,0);
-assert.ok(googleLook.nodes[0].textContent.includes('#rso .g'));
+assert.ok(googleLook.nodes[0].textContent.includes('[data-zw-google-card="1"]'));
+assert.ok(googleLook.nodes[0].textContent.includes('border-radius:14px'));
+assert.ok(!googleLook.nodes[0].textContent.includes('gradient'));
 assert.ok(!googleLook.nodes[0].textContent.includes('display:none'));
 assert.equal(googleAppearanceFixture('accounts.google.com').nodes.length,0);
 assert.equal(googleAppearanceFixture('www.google.com','/').nodes.length,0);
