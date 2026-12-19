@@ -113,3 +113,19 @@ p.window.requestIdleCallback(d=>{deadline=d;},{timeout:1});p.tick(1);
 assert.equal(deadline.didTimeout,true);
 assert.equal(deadline.timeRemaining(),0);
 console.log('Site profile matching and scheduling tests passed.');
+
+function groupFixture(disabledGroups){
+  const window={setTimeout:()=>1,clearTimeout:()=>{},performance:{now:()=>0}};
+  const ctx=vm.createContext({URL:class extends URL {},console,window,location:{protocol:'https:',hostname:'github.com'},ZW_CONFIG:{enabled:true,blocked:[],disabledGroups,diagnostics:false}});
+  const r=s=>vm.runInContext(s,ctx);
+  r("delete Object.hasOwn;globalThis.URLSearchParams=class {forEach(cb){cb('a','x');}};globalThis.CSS={};");
+  r(script);
+  return [r("typeof Object.hasOwn"),r("typeof new URLSearchParams().size"),r("typeof CSS.escape"),typeof window.requestIdleCallback];
+}
+assert.deepEqual(groupFixture([]),['function','number','function','function']);
+assert.deepEqual(groupFixture(['javascript']),['undefined','number','function','function']);
+assert.deepEqual(groupFixture(['webapi']),['function','undefined','function','function']);
+assert.deepEqual(groupFixture(['css']),['function','number','undefined','function']);
+assert.deepEqual(groupFixture(['profiles']),['function','number','function','undefined']);
+assert.deepEqual(groupFixture(['javascript','webapi','css','profiles']),['undefined','undefined','undefined','undefined']);
+console.log('Independent settings group tests passed.');
