@@ -9,8 +9,9 @@ static NSString *const BlockedKey = @"org.zrazefine.webfix.blocked";
 static NSString *const DiagnosticsKey = @"org.zrazefine.webfix.diagnostics";
 static NSString *const DisabledProfilesKey = @"org.zrazefine.webfix.disabledProfiles";
 static NSString *const DisabledGroupsKey = @"org.zrazefine.webfix.disabledGroups";
+static NSString *const SiteModesKey = @"org.zrazefine.webfix.siteModes";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
-static char GestureKey, ScriptKey;
+static char GestureKey, ScriptKey, ModeHookKey;
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static BOOL Enabled(void) { return [Defaults() objectForKey:EnabledKey] == nil || [Defaults() boolForKey:EnabledKey]; }
 static NSArray<NSString *> *Blocked(void) {
@@ -24,6 +25,93 @@ static NSArray<NSString *> *DisabledProfiles(void) {
 static NSArray<NSString *> *DisabledGroups(void) {
     id a=[Defaults() objectForKey:DisabledGroupsKey];
     return [a isKindOfClass:NSArray.class] ? a : @[];
+}
+static NSDictionary<NSString *,NSString *> *SiteModes(void) {
+    id raw=[Defaults() objectForKey:SiteModesKey];
+    return [raw isKindOfClass:NSDictionary.class]?raw:@{};
+}
+static NSString *SiteMode(NSString *host) {
+    id mode=host.length?SiteModes()[host]:nil;
+    if([mode isEqual:@"desktop"]||[mode isEqual:@"mobile"])return mode;
+    return @"auto";
+}
+static void SetSiteMode(NSString *host,NSString *mode) {
+    if(!host.length)return;
+    NSMutableDictionary *m=[SiteModes() mutableCopy];
+    if([mode isEqualToString:@"desktop"]||[mode isEqualToString:@"mobile"])m[host]=mode;
+    else [m removeObjectForKey:host];
+    [Defaults() setObject:m forKey:SiteModesKey];
+}
+// Scope mode changes to ordinary browsing on exact known hosts. No OS/version spoof,
+// request/header rewriting, security policy overrides or authentication changes.
+static BOOL ModeHostAllowed(NSString *host) {
+    if(!host.length)return NO;
+    return [@[@"google.com",@"www.google.com",@"google.ru",@"www.google.ru",
+        @"google.nl",@"www.google.nl",@"google.co.uk",@"www.google.co.uk",
+        @"google.de",@"www.google.de",@"google.fr",@"www.google.fr",
+        @"google.jp",@"www.google.jp",@"google.co.jp",@"www.google.co.jp",
+        @"github.com",@"www.github.com",@"docs.github.com",
+        @"chatgpt.com",@"chat.openai.com",@"youtube.com",@"www.youtube.com",@"m.youtube.com",
+        @"discord.com",@"www.discord.com",@"reddit.com",@"www.reddit.com",@"old.reddit.com"] containsObject:host];
+}
+static BOOL OrdinaryNavigation(WKNavigationAction *action) {
+    NSURL *url=action.request.URL;
+    if(!action.targetFrame.isMainFrame||![url.scheme.lowercaseString isEqualToString:@"https"]||
+       !ModeHostAllowed(url.host.lowercaseString)||url.user.length||url.password.length||
+       (url.port&&url.port.integerValue!=443)||
+       ![action.request.HTTPMethod.uppercaseString isEqualToString:@"GET"])return NO;
+    NSString *path=url.path.lowercaseString ?: @"/";
+    if([url.host.lowercaseString containsString:@"google."]&&
+       ![@[@"/",@"",@"/search"] containsObject:path])return NO;
+    for(NSString *part in path.pathComponents){
+        if([@[@"login",@"logout",@"signin",@"signout",@"signup",@"sign-in",@"sign-out",@"sign-up",
+              @"auth",@"oauth",@"oauth2",@"authorize",@"account",@"accounts",@"session",@"sessions",
+              @"sso",@"verify",@"verification",@"age-verification",@"checkout",@"payment",@"payments",
+              @"billing",@"settings",@"security"] containsObject:part])return NO;
+    }
+    return YES;
+}
+static void ApplySiteMode(WKWebView *view,WKNavigationAction *action,WKNavigationActionPolicy policy,WKWebpagePreferences *preferences) {
+    if(policy!=WKNavigationActionPolicyAllow||!preferences||!Enabled()||
+       !objc_getAssociatedObject(view,&GestureKey)||!OrdinaryNavigation(action))return;
+    NSString *host=action.request.URL.host.lowercaseString;
+    if([Blocked() containsObject:host])return;
+    NSString *mode=SiteMode(host);
+    if([mode isEqualToString:@"desktop"])preferences.preferredContentMode=WKContentModeDesktop;
+    else if([mode isEqualToString:@"mobile"])preferences.preferredContentMode=WKContentModeMobile;
+}
+// Only wrap an existing modern navigation-policy method. Preserve the host delegate,
+// its original decision, authentication handlers, and all other callbacks.
+typedef void (*ZWPolicyIMP)(id,SEL,WKWebView *,WKNavigationAction *,WKWebpagePreferences *,void (^)(WKNavigationActionPolicy,WKWebpagePreferences *));
+static void InstallModeHook(id delegate) {
+    if(!delegate)return;
+    Class cls=object_getClass(delegate);
+    SEL sel=@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:);
+    @synchronized(WKWebView.class){
+        if(objc_getAssociatedObject(cls,&ModeHookKey))return;
+        Method method=class_getInstanceMethod(cls,sel);
+        if(!method||!method_getTypeEncoding(method))return;
+        IMP imp=method_getImplementation(method);
+        if(!imp)return;
+        // An inherited implementation may already be wrapped.
+        Class parent=class_getSuperclass(cls);
+        while(parent){
+            Method inherited=class_getInstanceMethod(parent,sel);
+            if(inherited&&method_getImplementation(inherited)==imp&&objc_getAssociatedObject(parent,&ModeHookKey))return;
+            parent=class_getSuperclass(parent);
+        }
+        ZWPolicyIMP original=(ZWPolicyIMP)imp;
+        IMP wrapper=imp_implementationWithBlock(^(id target,WKWebView *view,WKNavigationAction *action,WKWebpagePreferences *prefs,void (^decision)(WKNavigationActionPolicy,WKWebpagePreferences *)){
+            if(!decision){original(target,sel,view,action,prefs,decision);return;}
+            original(target,sel,view,action,prefs,^(WKNavigationActionPolicy policy,WKWebpagePreferences *actual){
+                ApplySiteMode(view,action,policy,actual);
+                decision(policy,actual);
+            });
+        });
+        if(!wrapper)return;
+        if(!class_addMethod(cls,sel,wrapper,method_getTypeEncoding(method)))method_setImplementation(method,wrapper);
+        objc_setAssociatedObject(cls,&ModeHookKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
 }
 static BOOL Russian(void) {
     NSString *lang = [Defaults() stringForKey:LanguageKey];
@@ -134,6 +222,11 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         if(self.host.length){
             [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
             [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),@"switch",![DisabledProfiles() containsObject:self.host])];
+            if(ModeHostAllowed(self.host)){
+                NSString *mode=SiteMode(self.host);
+                NSString *name=[mode isEqualToString:@"desktop"]?L(@"Настольная",@"Desktop"):[mode isEqualToString:@"mobile"]?L(@"Мобильная",@"Mobile"):L(@"Как в приложении",@"App default");
+                [r addObject:ZWRow(@"contentMode",L(@"Версия сайта",@"Website mode"),name,@"action",NO)];
+            }
             [r addObject:ZWRow(@"resetSite",L(@"Сбросить текущий сайт",@"Reset current site"),@"",@"action",NO)];
         }
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
@@ -243,8 +336,19 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     NSString *key=self.rows[indexPath.row][@"id"];
     if([key isEqualToString:@"test"]){[self test];return;}
     if([key isEqualToString:@"report"]){[self report];return;}
+    if([key isEqualToString:@"contentMode"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Версия сайта",@"Website mode") message:L(@"Режим WebKit для обычных страниц текущего домена. Работает только в приложениях с совместимым обработчиком навигации. Версия iOS не подменяется.",@"WebKit content mode for ordinary pages on this host. Requires a compatible app navigation delegate. Does not spoof the iOS version.") preferredStyle:UIAlertControllerStyleAlert];
+        for(NSArray *pair in @[@[@"auto",L(@"Как в приложении",@"App default")],@[@"desktop",L(@"Настольная",@"Desktop")],@[@"mobile",L(@"Мобильная",@"Mobile")]]){
+            [a addAction:[UIAlertAction actionWithTitle:pair[1] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
+                SetSiteMode(self.host,pair[0]);InstallModeHook(self.webView.navigationDelegate);
+                [self refresh];
+            }]];
+        }
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];return;
+    }
     if([key isEqualToString:@"resetSite"]){
-        SetMember(BlockedKey,self.host,NO);SetMember(DisabledProfilesKey,self.host,NO);
+        SetMember(BlockedKey,self.host,NO);SetMember(DisabledProfilesKey,self.host,NO);SetSiteMode(self.host,@"auto");
         self.changed=YES;[self refresh];return;
     }
     if([key isEqualToString:@"excluded"]){
@@ -269,7 +373,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if([key isEqualToString:@"reset"]){
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Сбросить настройки?",@"Reset settings?") message:L(@"Все исключения и переключатели будут сброшены.",@"All exclusions and switches will be reset.") preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить",@"Reset") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){
-            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey])[Defaults() removeObjectForKey:k];
+            for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey])[Defaults() removeObjectForKey:k];
             self.changed=YES;
             NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
             for(NSUInteger i=0;i<titles.count;i++)[self.segments setTitle:titles[i] forSegmentAtIndex:i];
@@ -309,6 +413,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 @end
 static void Setup(WKWebView *view) {
     if (!view) return;
+    InstallModeHook(view.navigationDelegate);
     WKUserContentController *controller=view.configuration.userContentController;
     if (controller && !objc_getAssociatedObject(controller,&ScriptKey)) {
         NSString *source=ScriptSource();
@@ -330,8 +435,13 @@ static void Setup(WKWebView *view) {
 @interface WKWebView (ZWCompat)
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration __attribute__((objc_method_family(init)));
 - (instancetype)zw_initWithCoder:(NSCoder *)coder __attribute__((objc_method_family(init)));
+- (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate;
 @end
 @implementation WKWebView (ZWCompat)
+- (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate {
+    InstallModeHook(delegate);
+    [self zw_setNavigationDelegate:delegate];
+}
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
     self=[self zw_initWithFrame:frame configuration:configuration]; if(self)Setup(self);return self;
 }
@@ -352,5 +462,6 @@ __attribute__((constructor)) static void ZWStart(void) {
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion<15) return;
         Swap(@selector(initWithFrame:configuration:),@selector(zw_initWithFrame:configuration:));
         Swap(@selector(initWithCoder:),@selector(zw_initWithCoder:));
+        Swap(@selector(setNavigationDelegate:),@selector(zw_setNavigationDelegate:));
     }
 }
