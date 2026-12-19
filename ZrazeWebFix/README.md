@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.3 (beta candidate)
+# ZrazeWebFix 0.5.4 (beta candidate)
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -59,3 +59,7 @@ The device screenshots confirm document execution and 22 applied patches in 0.5.
 ## 0.5.3
 
 Optional cosmetic refresh for classic Google web search results on exact Google domains, scoped to /search and known result containers. Disable the site profile or CSS group to restore the previous appearance after restarting. Native Google app interface and server-selected search layout are not replaced. Official OpenAI/Google authentication hosts and ChatGPT /auth routes are excluded from JavaScript patch injection. Region eligibility remains a server decision; no country, identity, network or authentication checks are altered. Device appearance and ChatGPT compatibility remain unverified.
+
+## 0.5.4
+
+Adds ChatGPT-scoped native-backed TextDecoderStream, TextEncoderStream, and ReadableStream iteration helpers when missing. Requires native stream primitives. New local diagnostics exercise UTF-8 streaming without network requests. These compatibility improvements are independent of authentication, which remains untouched. They do not fix or override unsupported_country or establish that a live ChatGPT page works on iOS 15.5. Google appearance and GitHub compatibility from previous versions are retained.
