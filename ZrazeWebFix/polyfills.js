@@ -6,9 +6,12 @@
   var host = location.hostname.toLowerCase();
   if (!ZW_CONFIG.enabled || ZW_CONFIG.blocked.indexOf(host) >= 0) return;
   var applied = [];
+  var disabledGroups=Array.isArray(ZW_CONFIG.disabledGroups)?ZW_CONFIG.disabledGroups:[];
+  var activeGroup='javascript';
+  function groupEnabled(name){return disabledGroups.indexOf(name)<0;}
   var O = Object, A = Array, M = Math;
   function install(target, name, fn) {
-    if (typeof target[name] === 'function') return;
+    if (!groupEnabled(activeGroup) || typeof target[name] === 'function') return;
     try {
       O.defineProperty(target, name, {value:fn, writable:true, configurable:true, enumerable:false});
       applied.push(name);
@@ -213,8 +216,9 @@
     return eachKey(b,function(v){return !setHas.call(a,v);});
   });
   // Web APIs: delegate to existing native operations, preserving native security checks.
+  activeGroup='webapi';
   function getter(target,name,fn) {
-    if(name in target)return;
+    if(!groupEnabled(activeGroup) || name in target)return;
     try {
       O.defineProperty(target,name,{get:fn,configurable:true,enumerable:true});
       applied.push(name);
@@ -250,7 +254,8 @@
       });
     }
   }
-  if(typeof CSS!=='undefined' && CSS){
+  activeGroup='css';
+  if(groupEnabled('css') && typeof CSS!=='undefined' && CSS){
     install(CSS,'escape',function(value){
       if(arguments.length===0 || typeof value==='symbol')throw new TypeError('Expected CSS identifier');
       var s=String(value),out='',first=s.charCodeAt(0);
@@ -315,7 +320,7 @@
     }
   }
   var disabledProfiles=Array.isArray(ZW_CONFIG.disabledProfiles)?ZW_CONFIG.disabledProfiles:[];
-  if(profile && disabledProfiles.indexOf(host)<0 && typeof window!=='undefined'){
+  if(groupEnabled('profiles') && profile && disabledProfiles.indexOf(host)<0 && typeof window!=='undefined'){
     // Approximation only: native idle scheduling is not implementable in JS.
     // Install both functions together, only if both are missing.
     if(typeof window.requestIdleCallback!=='function' && typeof window.cancelIdleCallback!=='function' &&
@@ -357,7 +362,7 @@
       }
     }
   }
-  if(ZW_CONFIG.diagnostics && profile)console.info('[ZrazeWebFix] Profile: '+profile+(disabledProfiles.indexOf(host)>=0?' (disabled)':''));
+  if(ZW_CONFIG.diagnostics && profile)console.info('[ZrazeWebFix] Profile: '+profile+(!groupEnabled('profiles')||disabledProfiles.indexOf(host)>=0?' (disabled)':''));
   // Non-sensitive local diagnostics, no messages or data sent to the host app.
   if(ZW_CONFIG.diagnostics) console.info('[ZrazeWebFix] Applied '+applied.length+' compatibility helpers.');
 })();
