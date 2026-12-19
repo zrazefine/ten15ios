@@ -18,7 +18,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.16";
+static NSString *const ZWVersion=@"0.5.17";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -409,8 +409,7 @@ static BOOL ZWCanExpand(WKWebView *web){
 @property(nonatomic) BOOL originalTranslates;
 @property(nonatomic) UIScrollViewContentInsetAdjustmentBehavior originalInsetBehavior;
 @property(nonatomic) BOOL attached;
-@property(nonatomic,strong) UIButton *exitButton;
-@property(nonatomic,strong) NSTimer *originTimer;
+@property(nonatomic,strong) NSTimer *backgroundTimer;
 - (void)closeFullscreen;
 - (void)restoreWeb;
 @end
@@ -419,34 +418,24 @@ static BOOL ZWCanExpand(WKWebView *web){
     [super viewDidLoad];
     self.view.backgroundColor=self.web.underPageBackgroundColor ?: UIColor.systemBackgroundColor;
     self.modalInPresentation=YES;
-    self.exitButton=[UIButton buttonWithType:UIButtonTypeSystem];
-    self.exitButton.translatesAutoresizingMaskIntoConstraints=NO;
-    self.exitButton.tintColor=UIColor.whiteColor;
-    self.exitButton.backgroundColor=[UIColor colorWithWhite:0.08 alpha:0.90];
-    self.exitButton.layer.cornerRadius=17;
-    self.exitButton.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    self.exitButton.titleLabel.lineBreakMode=NSLineBreakByTruncatingMiddle;
-    self.exitButton.contentEdgeInsets=UIEdgeInsetsMake(9,12,9,12);
-    self.exitButton.accessibilityLabel=L(@"Выйти из полноэкранного режима",@"Exit fullscreen");
-    [self.exitButton addTarget:self action:@selector(closeFullscreen) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.exitButton];
-    UILayoutGuide *g=self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [self.exitButton.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-12],
-        [self.exitButton.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-8],
-        [self.exitButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:g.leadingAnchor constant:12],
-        [self.exitButton.heightAnchor constraintGreaterThanOrEqualToConstant:34]
-    ]];
-    [self updateOrigin];
 }
 - (BOOL)prefersStatusBarHidden{return YES;}
-- (void)updateOrigin{
-    NSURL *url=self.web.URL;
-    NSString *host=url.host?:@"";
-    NSString *scheme=url.scheme.lowercaseString?:@"";
-    NSString *origin=host.length?[NSString stringWithFormat:@"%@://%@%@",scheme,host,url.port?[NSString stringWithFormat:@":%@",url.port]:@""]:L(@"Страница",@"Page");
-    [self.exitButton setTitle:[origin stringByAppendingString:@"  ×"] forState:UIControlStateNormal];
-    self.view.backgroundColor=self.web.underPageBackgroundColor ?: UIColor.systemBackgroundColor;
+- (BOOL)accessibilityPerformEscape{
+    [self closeFullscreen];return YES;
+}
+- (void)updateBackground{
+    UIColor *color=self.web.underPageBackgroundColor ?: UIColor.systemBackgroundColor;
+    if(![self.view.backgroundColor isEqual:color])self.view.backgroundColor=color;
+}
+- (CGRect)webFrame{
+    // Keep web controls out of the notch and side cutouts while the native
+    // backdrop matches WebKit's page background. No browser overlay.
+    UIEdgeInsets safe=self.view.safeAreaInsets;
+    UIEdgeInsets windowSafe=self.view.window.safeAreaInsets;
+    CGFloat top=MAX(12.0,MAX(safe.top,windowSafe.top));
+    CGFloat left=MAX(safe.left,windowSafe.left);
+    CGFloat right=MAX(safe.right,windowSafe.right);
+    return UIEdgeInsetsInsetRect(self.view.bounds,UIEdgeInsetsMake(top,left,0,right));
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
@@ -461,8 +450,7 @@ static BOOL ZWCanExpand(WKWebView *web){
     self.originalFrame=web.frame;self.originalAutoresizing=web.autoresizingMask;
     self.originalTranslates=web.translatesAutoresizingMaskIntoConstraints;
     self.originalInsetBehavior=web.scrollView.contentInsetAdjustmentBehavior;
-    // Fill the complete native viewport instead of shrinking the WKWebView
-    // to the safe-area rectangle. Keep the system home indicator available.
+    // Use native geometry only. Keep page styles and browser policies intact.
     web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     NSMutableArray *constraints=[NSMutableArray array];
     // UIKit removes ancestor constraints when detaching a view. Keep only the
@@ -480,19 +468,19 @@ static BOOL ZWCanExpand(WKWebView *web){
     web.translatesAutoresizingMaskIntoConstraints=YES;
     web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     [self.view insertSubview:web atIndex:0];
-    web.frame=self.view.bounds;
+    web.frame=[self webFrame];
     objc_setAssociatedObject(web,&ZWFullscreenKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [self.view bringSubviewToFront:self.exitButton];
+    [self updateBackground];
     __weak typeof(self) weakSelf=self;
-    self.originTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(__unused NSTimer *timer){[weakSelf updateOrigin];}];
+    self.backgroundTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(__unused NSTimer *timer){[weakSelf updateBackground];}];
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
     if(self.attached&&self.web.superview==self.view)
-        self.web.frame=self.view.bounds;
+        self.web.frame=[self webFrame];
 }
 - (void)restoreWeb{
-    [self.originTimer invalidate];self.originTimer=nil;
+    [self.backgroundTimer invalidate];self.backgroundTimer=nil;
     if(!self.attached)return;
     self.attached=NO;
     WKWebView *web=self.web;
@@ -534,7 +522,7 @@ static BOOL ZWCanExpand(WKWebView *web){
     [super viewDidDisappear:animated];
     if(!self.presentingViewController)[self restoreWeb];
 }
-- (void)dealloc{[_originTimer invalidate];}
+- (void)dealloc{[_backgroundTimer invalidate];}
 @end
 // Optional auto fullscreen for explicitly selected exact hosts in Google.
 // Weak references only, no browsing history, no URL or credential collection.
@@ -605,7 +593,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     self.view.tintColor=UIColor.whiteColor;
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:L(@"Готово",@"Done") style:UIBarButtonItemStyleDone target:self action:@selector(close)];
     self.segments=[[UISegmentedControl alloc] initWithItems:@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")]];
-    self.segments.selectedSegmentIndex=0;
+    self.segments.selectedSegmentIndex=objc_getAssociatedObject(self.webView,&ZWFullscreenKey)?1:0;
     self.segments.selectedSegmentTintColor=[UIColor colorWithWhite:0.25 alpha:1];
     [self.segments addTarget:self action:@selector(refresh) forControlEvents:UIControlEventValueChanged];
     self.table=[[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
@@ -646,7 +634,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if(objc_getAssociatedObject(web,&ZWFullscreenKey)){
         UIViewController *p=self.navigationController.presentingViewController;
         if(![p isKindOfClass:ZWFullscreen.class]){
-            [self showMessage:L(@"На весь экран",@"Fullscreen") message:L(@"Для выхода нажмите × на странице.",@"Tap × on the page to exit.")];return;
+            [self showMessage:L(@"На весь экран",@"Fullscreen") message:L(@"Для выхода откройте меню тройным тапом тремя пальцами.",@"Open the menu with a three-finger triple tap to exit.")];return;
         }
         ZWFullscreen *full=(ZWFullscreen *)p;
         [self dismissViewControllerAnimated:YES completion:^{[full closeFullscreen];}];return;
@@ -669,17 +657,30 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     NSURL *url=ZWHomeURL(self.webView.URL);
     if(!url){[self showMessage:L(@"Экран «Домой»",@"Home Screen") message:L(@"Адрес сайта недоступен.",@"Website address unavailable.")];return;}
     if(ZWGoogleApp()){
+        if(!ZWAutoEligible(url)||!ZWAutoEligible(self.webView.URL)||[Blocked() containsObject:self.host]||!Enabled()){
+            [self showMessage:L(@"Создать ярлык",@"Create shortcut") message:L(@"Для автоматического полноэкранного запуска откройте обычную HTTPS-страницу с включёнными исправлениями.",@"For automatic fullscreen, open an ordinary HTTPS page with compatibility enabled.")];return;
+        }
         NSURLComponents *link=[NSURLComponents new];link.scheme=@"google";link.host=@"open-url";
         link.queryItems=@[[NSURLQueryItem queryItemWithName:@"url" value:url.absoluteString]];
         NSString *command=link.URL.absoluteString;
-        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Ярлык Google (эксперимент)",@"Google shortcut (experimental)")
-            message:L(@"Включите «Авто на весь экран» для сайта. Скопируйте ссылку, в Командах добавьте действие «Открыть URL», вставьте ссылку, проверьте запуск и добавьте команду на экран «Домой». Схема Google не документирована: некоторые версии открывают только поиск или не поддерживают её.",
-                      @"Enable Auto fullscreen for this site. Copy the link, create an Open URLs action in Shortcuts, paste the link, test it, and add the shortcut to Home Screen. Google's scheme is undocumented and some versions may not open the page.")
+        if(!command.length)return;
+        // User explicitly initiates setup. The only copied data is the
+        // site's origin, encoded into the experimental Google URL scheme.
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Создать ярлык",@"Create shortcut")
+            message:L(@"Ссылка скопируется, автофуллскрин включится для сайта и откроется редактор Команд. Добавьте действие «Открыть URL», вставьте ссылку, проверьте запуск и выберите «На экран Домой». Схема Google экспериментальная и может не работать в вашей версии приложения.",
+                      @"The link will be copied, auto fullscreen enabled for this site, and the Shortcuts editor opened. Add Open URLs, paste the link, test it, and select Add to Home Screen. The experimental Google URL scheme may not work in your app version.")
             preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:L(@"Скопировать ссылку Google",@"Copy Google link") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
-            if(command.length)[UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text":command}] options:@{UIPasteboardOptionLocalOnly:@YES,UIPasteboardOptionExpirationDate:[NSDate dateWithTimeIntervalSinceNow:600]}];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Создать",@"Create") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
+            SetMember(ZWAutoFullscreenKey,url.host.lowercaseString,YES);
+            // Do not immediately re-enter fullscreen on returning from the editor.
+            objc_setAssociatedObject(self.webView,&ZWAutoSeenKey,url.host.lowercaseString,OBJC_ASSOCIATION_COPY_NONATOMIC);
+            [UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text":command}] options:@{UIPasteboardOptionLocalOnly:@YES,UIPasteboardOptionExpirationDate:[NSDate dateWithTimeIntervalSinceNow:900]}];
+            [self refresh];
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"shortcuts://create-shortcut"] options:@{} completionHandler:^(BOOL success){
+                if(!success)dispatch_async(dispatch_get_main_queue(),^{[self showMessage:L(@"Ссылка скопирована",@"Link copied") message:L(@"Откройте «Команды» вручную и создайте действие «Открыть URL».",@"Open Shortcuts manually and create an Open URLs action.")];});
+            }];
         }]];
-        [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
         [self presentViewController:a animated:YES completion:nil];return;
     }
     UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"На экран «Домой»",@"Add to Home Screen")
@@ -713,10 +714,10 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"host",L(@"Текущий сайт",@"Current site"),self.host.length?self.host:L(@"Нет веб-страницы",@"No web page"),@"info",NO)];
         if(self.host.length){
             BOOL expanded=objc_getAssociatedObject(self.webView,&ZWFullscreenKey)!=nil;
-            [r addObject:ZWRow(@"fullscreen",expanded?L(@"Выйти из полноэкранного режима",@"Exit fullscreen"):L(@"На весь экран",@"Fullscreen"),L(@"Текущая страница без панелей браузера",@"Current page without browser bars"),@"action",NO)];
+            [r addObject:ZWRow(@"fullscreen",expanded?L(@"Выйти из полноэкранного режима",@"Exit fullscreen"):L(@"На весь экран",@"Fullscreen"),expanded?L(@"Вернуться к обычному браузеру",@"Return to normal browser"):L(@"Текущая страница без панелей браузера",@"Current page without browser bars"),@"action",NO)];
             if(ZWGoogleApp()&&ZWAutoEligible(self.webView.URL))
                 [r addObject:ZWRow(@"autoFullscreen",L(@"Авто на весь экран",@"Auto fullscreen"),L(@"Только текущий сайт в Google",@"This exact host in Google only"),@"switch",[ZWAutoHosts() containsObject:self.host])];
-            [r addObject:ZWRow(@"homeScreen",L(@"На экран «Домой»",@"Add to Home Screen"),ZWGoogleApp()?L(@"Экспериментальный ярлык Google",@"Experimental Google shortcut"):L(@"Ярлык сайта через Safari",@"Website shortcut through Safari"),@"action",NO)];
+            [r addObject:ZWRow(@"homeScreen",ZWGoogleApp()?L(@"Создать ярлык",@"Create shortcut"):L(@"На экран «Домой»",@"Add to Home Screen"),ZWGoogleApp()?L(@"Автофуллскрин и переход в Команды",@"Auto fullscreen and open Shortcuts"):L(@"Ярлык сайта через Safari",@"Website shortcut through Safari"),@"action",NO)];
             [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
             BOOL remote=[ActivePolicy()[@"disabledProfiles"] containsObject:self.host];
             [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
