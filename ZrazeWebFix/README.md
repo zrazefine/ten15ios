@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.17 Beta
+# ZrazeWebFix 0.5.18 Beta
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -83,3 +83,7 @@ The existing web view now fills the controller bounds, including the former top 
 ## 0.5.17
 
 Removes the floating origin/close overlay from fullscreen. The three-finger triple-tap opens the Sites tab directly, where the current host and exit action are available. VoiceOver escape is also supported. Fullscreen uses the native top and horizontal safe areas, a minimum 12-point top margin, and WebKit's page background color rather than fixed black bars. The Google shortcut action explicitly enables auto fullscreen for an eligible host, copies the experimental origin-only Google link, and opens Apple's shortcut editor. Adding Open URLs, pasting the link, testing it and confirming Home Screen addition remain manual. Google deep-link support is not guaranteed. No changes to authentication, security policies or JavaScript compatibility. Actual iOS device testing pending.
+
+## 0.5.18
+
+Uses a separate clipped native viewport with four edge constraints for the live WKWebView. Native safe areas are recalculated on layout, rotation and periodically while presented, including the bottom home-indicator area. The surrounding surface follows WebKit's page background. Original clipping, scroll inset behavior and layout constraints are restored on exit. If the host moves the web view away, the fullscreen controller closes rather than leaving a blank overlay. No website CSS, authentication, compatibility helpers or shortcut behavior are changed. This does not guarantee every site's sticky elements or every host's private layout behavior; real-device verification remains required.
