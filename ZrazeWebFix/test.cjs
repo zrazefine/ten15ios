@@ -239,6 +239,17 @@ function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=
     candidates.push(node);return node;
   }
   const first=candidate(null),nested=candidate(first),second=candidate(null),nonResult=candidate(null,false,true);
+  const makeRect=(width,height,left=0,top=0)=>({width,height,left,top,right:left+width,bottom:top+height});
+  const plainSurface={tagName:'DIV',parentElement:first,attrs:{},
+    getBoundingClientRect(){return makeRect(300,260,5,5);},
+    setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},
+    hasAttribute(){return false;},closest(){return null;},
+    computed:{backgroundColor:'rgb(32, 33, 36)',backgroundImage:'none',position:'static'}};
+  const smallSurface={...plainSurface,attrs:{},getBoundingClientRect(){return makeRect(44,40,5,5);}};
+  const interactiveSurface={...plainSurface,attrs:{},closest(){return {};}};
+  first.getBoundingClientRect=()=>makeRect(310,270);
+  first.style={values:{},setProperty(k,v){this.values[k]=v;},removeProperty(k){delete this.values[k];}};
+  first.querySelectorAll=()=>[plainSurface,smallSurface,interactiveSurface];
   const head={appendChild(n){nodes.push(n);}};
   const document={head:late?null:head,readyState:late?'loading':'complete',
     contentType:'text/html',body:{},
@@ -246,6 +257,7 @@ function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=
       if(!ready)return [];
       if(selector==='h2,h3,[role="heading"]')return [{parentElement:{tagName:'A',parentElement:{tagName:'DIV'}},closest(){return {};}}];
       if(selector==='[data-zw-google-card="1"]')return candidates.filter(n=>n.attrs['data-zw-google-card']==='1');
+      if(selector==='[data-zw-google-surface="1"]')return [plainSurface,smallSurface,interactiveSurface].filter(n=>n.attrs['data-zw-google-surface']==='1');
       if(selector.startsWith('#rso .MjjYud'))return candidates;
       if(selector==='iframe'||selector==='#rso')return [];
       return [{},{}];
@@ -253,11 +265,11 @@ function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=
     getElementById(id){return nodes.find(n=>n.id===id);},
     createElement(tag){return {tag,style:{}};},addEventListener(n,fn){listeners[n]=fn;}};
   const window={};
-  const ctx=vm.createContext({URL:class extends URL {},console,window,document,
+  const ctx=vm.createContext({URL:class extends URL {},console,window,document,getComputedStyle(n){return n.computed||{backgroundColor:'transparent',backgroundImage:'none',position:'static'};},
     location:{protocol:'https:',hostname:host,pathname:path},
     ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,disabledProfiles:profiles,diagnostics:true,googleLook}});
   vm.runInContext(script,ctx);
-  return {nodes,window,first,nested,second,nonResult,ready(){ready=true;document.head=head;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
+  return {nodes,window,first,nested,second,nonResult,plainSurface,smallSurface,interactiveSurface,ready(){ready=true;document.head=head;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
 }
 const googleLook=googleAppearanceFixture('www.google.com');
 assert.equal(googleLook.nodes.length,1);
@@ -268,6 +280,13 @@ assert.equal(googleLook.first.attrs['data-zw-google-card'],'1');
 assert.equal(googleLook.second.attrs['data-zw-google-card'],'1');
 assert.equal(googleLook.nested.attrs['data-zw-google-card'],undefined);
 assert.equal(googleLook.nonResult.attrs['data-zw-google-card'],undefined);
+assert.equal(googleLook.first.style.values['--zw-google-surface'],'rgb(32, 33, 36)');
+assert.equal(googleLook.plainSurface.attrs['data-zw-google-surface'],'1');
+assert.equal(googleLook.smallSurface.attrs['data-zw-google-surface'],undefined);
+assert.equal(googleLook.interactiveSurface.attrs['data-zw-google-surface'],undefined);
+assert.ok(googleLook.nodes[0].textContent.includes('padding:0!important'));
+assert.ok(googleLook.nodes[0].textContent.includes('background-color:transparent!important'));
+assert.ok(!googleLook.nodes[0].textContent.includes('overflow:hidden'));
 assert.equal(structure.kind,'html');
 assert.equal(structure.linked,1);
 assert.equal(structure.parents.A,1);
