@@ -8,3 +8,5 @@ Retry after lipo verification syntax fix.
 Build 0.5.1: early page-world injection and missing APIs.
 
 Build 0.5.2: visibility, GitHub popover compatibility and HTTP diagnostics.
+
+Build 0.5.3: classic Google result styling and authentication exclusions.
