@@ -227,21 +227,24 @@ console.log('Visibility and scoped UI integration fixtures passed.');
 
 
 // Google cosmetic profile: no modifications to login or unrelated pages.
-function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=false){
+function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=false,googleLook=true){
   const nodes=[],listeners={};
   let ready=!late;
-  const document={head:{appendChild(n){nodes.push(n);}},readyState:late?'loading':'complete',
-    querySelector(){return ready?{}:null;},getElementById(id){return nodes.find(n=>n.id===id);},
+  const head={appendChild(n){nodes.push(n);}};
+  const document={head:late?null:head,readyState:late?'loading':'complete',
+    querySelectorAll(){return ready?[{},{}]:[];},getElementById(id){return nodes.find(n=>n.id===id);},
     createElement(tag){return {tag,style:{}};},addEventListener(n,fn){listeners[n]=fn;}};
   const window={};
   const ctx=vm.createContext({URL:class extends URL {},console,window,document,
     location:{protocol:'https:',hostname:host,pathname:path},
-    ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,disabledProfiles:profiles,diagnostics:true}});
+    ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,disabledProfiles:profiles,diagnostics:true,googleLook}});
   vm.runInContext(script,ctx);
-  return {nodes,window,ready(){ready=true;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
+  return {nodes,window,ready(){ready=true;document.head=head;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
 }
 const googleLook=googleAppearanceFixture('www.google.com');
 assert.equal(googleLook.nodes.length,1);
+assert.equal(googleLook.window.__ZWGoogleAppearanceV2().matches,2);
+assert.equal(googleAppearanceFixture('google.ru','/search',[],[],false,false).nodes.length,0);
 assert.ok(googleLook.nodes[0].textContent.includes('#rso .g'));
 assert.ok(!googleLook.nodes[0].textContent.includes('display:none'));
 assert.equal(googleAppearanceFixture('accounts.google.com').nodes.length,0);
@@ -260,14 +263,14 @@ console.log('Google cosmetic and authentication exclusion fixtures passed.');
 
 
 // Native-backed ChatGPT streams; no network or authentication fixtures.
-function chatStreamsFixture(host='chatgpt.com',pathname='/',groups=[]){
+function chatStreamsFixture(host='chatgpt.com',pathname='/',groups=[],chatStreams=true){
   class LegacyStream extends ReadableStream {}
   Object.defineProperty(LegacyStream.prototype,'values',{value:undefined,configurable:true});
   Object.defineProperty(LegacyStream.prototype,Symbol.asyncIterator,{value:undefined,configurable:true});
   const window={};
   const ctx=vm.createContext({URL:class extends URL {},console,window,ReadableStream:LegacyStream,
     TransformStream,TextDecoder,TextEncoder,location:{protocol:'https:',hostname:host,pathname},
-    ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,diagnostics:false}});
+    ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,diagnostics:false,chatStreams}});
   vm.runInContext(script,ctx);
   return {window,LegacyStream};
 }
@@ -294,6 +297,8 @@ function chatStreamsFixture(host='chatgpt.com',pathname='/',groups=[]){
   assert.equal(chatStreamsFixture('auth.openai.com','/login').window.TextDecoderStream,undefined);
   assert.equal(chatStreamsFixture('chatgpt.com','/auth/login').window.TextDecoderStream,undefined);
   assert.equal(chatStreamsFixture('example.org').window.TextDecoderStream,undefined);
+  assert.equal(chatStreamsFixture('chatgpt.com','/',[],false).window.TextDecoderStream,undefined);
+  assert.equal(chatStreamsFixture('github.com','/',[],true).window.TextDecoderStream,undefined);
   assert.equal(chatStreamsFixture('chatgpt.com','/',['webapi']).window.TextDecoderStream,undefined);
   console.log('ChatGPT local stream compatibility fixtures passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
