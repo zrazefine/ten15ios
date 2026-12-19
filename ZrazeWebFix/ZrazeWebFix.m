@@ -181,6 +181,9 @@ static BOOL RollbackPolicy(void){
     [Defaults() setObject:@{@"active":previous,@"highest":@(HighestPolicy())} forKey:PolicyStateKey];
     return YES;
 }
+static void ResetPolicy(void){
+    [Defaults() setObject:@{@"active":BundledPolicy(),@"highest":@(HighestPolicy())} forKey:PolicyStateKey];
+}
 static NSArray *MergeDisabled(NSArray *local,NSArray *remote){
     NSMutableOrderedSet *set=[NSMutableOrderedSet orderedSetWithArray:local];
     [set addObjectsFromArray:remote];return set.array;
@@ -318,6 +321,8 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [self.footer.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12]
     ]];
     [self refresh];
+    __weak typeof(self) weakSelf=self;
+    CheckPolicy(NO,^(NSString *status){if([status isEqualToString:@"updated"]){weakSelf.changed=YES;[weakSelf refresh];}});
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)refresh {
@@ -360,6 +365,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"policy",L(@"Версия патчей",@"Patch policy"),[NSString stringWithFormat:@"%@",ActivePolicy()[@"revision"]],@"info",NO)];
         [r addObject:ZWRow(@"autoUpdates",L(@"Автообновление",@"Auto-update"),L(@"Проверка GitHub раз в сутки при использовании",@"Daily GitHub check while using the app"),@"switch",[Defaults() boolForKey:AutoUpdatesKey])];
         [r addObject:ZWRow(@"checkUpdates",L(@"Проверить обновления",@"Check for updates"),L(@"Только правила встроенных исправлений",@"Built-in patch rules only"),@"action",NO)];
+        if([ActivePolicy()[@"revision"] integerValue]>0)[r addObject:ZWRow(@"bundledPolicy",L(@"Встроенные правила",@"Built-in rules"),L(@"Вернуть исходные правила",@"Restore bundled rules"),@"action",NO)];
         if(HasRollback())[r addObject:ZWRow(@"rollback",L(@"Откатить патчи",@"Roll back patches"),L(@"Предыдущий локальный набор правил",@"Previous local policy"),@"action",NO)];
         [r addObject:ZWRow(@"reset",L(@"Сбросить все настройки",@"Reset all settings"),@"",@"action",NO)];
     }
@@ -393,7 +399,11 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if(sender.tag<0||sender.tag>=self.rows.count)return;
     NSString *key=self.rows[sender.tag][@"id"];
     if([key isEqualToString:@"enabled"])[Defaults() setBool:sender.on forKey:EnabledKey];
-    else if([key isEqualToString:@"autoUpdates"]){[Defaults() setBool:sender.on forKey:AutoUpdatesKey];if(sender.on)CheckPolicy(NO,nil);}
+    else if([key isEqualToString:@"autoUpdates"]){
+        [Defaults() setBool:sender.on forKey:AutoUpdatesKey];
+        __weak typeof(self) weakSelf=self;
+        if(sender.on)CheckPolicy(NO,^(NSString *status){if([status isEqualToString:@"updated"]){weakSelf.changed=YES;[weakSelf refresh];}});
+    }
     else if([key isEqualToString:@"log"])[Defaults() setBool:sender.on forKey:DiagnosticsKey];
     else if([key isEqualToString:@"site"])SetMember(BlockedKey,self.host,!sender.on);
     else if([key isEqualToString:@"profile"])SetMember(DisabledProfilesKey,self.host,!sender.on);
@@ -472,6 +482,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
             [strongSelf refresh];[strongSelf showMessage:L(@"Обновления",@"Updates") message:message];
         });return;
     }
+    if([key isEqualToString:@"bundledPolicy"]){ResetPolicy();self.changed=YES;[self refresh];return;}
     if([key isEqualToString:@"rollback"]){
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Откатить патчи?",@"Roll back patches?") message:L(@"Будет восстановлен предыдущий набор правил.",@"Restore the previous policy.") preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:L(@"Откатить",@"Roll back") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){if(RollbackPolicy()){self.changed=YES;[self refresh];}}]];
@@ -517,6 +528,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Сбросить настройки?",@"Reset settings?") message:L(@"Все исключения и переключатели будут сброшены.",@"All exclusions and switches will be reset.") preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить",@"Reset") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){
             for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey,AutoUpdatesKey,LastCheckKey])[Defaults() removeObjectForKey:k];
+            ResetPolicy();
             self.changed=YES;
             NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
             for(NSUInteger i=0;i<titles.count;i++)[self.segments setTitle:titles[i] forSegmentAtIndex:i];
