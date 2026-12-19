@@ -79,3 +79,7 @@ Minimal card appearance based on concept 1, using modern Google .MjjYud and .g w
 ## 0.5.8
 
 Unifies large plain Google result surfaces using their existing computed background colors and removes duplicate outer padding. Keeps small and interactive backgrounds, media, links, and labels intact. Adds side spacing and consistent rounding. Changes only Google appearance; device rendering remains to be verified.
+
+## 0.5.9
+
+Google cards now clip protruding rectangular corners in their normal state and suppress duplicate borders on full-size structural wrappers. Focused controls and open menu/dialog containers retain overflow visibility. Partial-height separators and other site profiles remain unchanged. Actual device rendering and interactive menus must still be checked.
