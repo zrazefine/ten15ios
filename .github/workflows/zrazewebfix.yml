@@ -39,7 +39,7 @@ jobs:
             -Wl,-install_name,@rpath/ZrazeWebFix.dylib \
             ZrazeWebFix.m -o output/ZrazeWebFix.dylib
           codesign --force --sign - output/ZrazeWebFix.dylib
-          xcrun lipo -verify_arch arm64 arm64e output/ZrazeWebFix.dylib
+          xcrun lipo output/ZrazeWebFix.dylib -verify_arch arm64 arm64e
           xcrun lipo -archs output/ZrazeWebFix.dylib
           xcrun otool -L output/ZrazeWebFix.dylib
           codesign --verify output/ZrazeWebFix.dylib
