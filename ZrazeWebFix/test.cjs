@@ -159,3 +159,22 @@ assert.equal(diagnosticFixture(false,true).report(),undefined);
 assert.equal(diagnosticFixture(true,true,['github.com']).report(),undefined);
 assert.equal(Object.keys(localReport.window).includes('__ZrazeWebFixLocalReportV1'),false);
 console.log('Local diagnostic privacy and counter tests passed.');
+
+const repeatedWindow={addEventListener(){this.calls=(this.calls||0)+1;},setTimeout:()=>1,clearTimeout:()=>{}};
+const repeatedCtx=vm.createContext({URL:class extends URL {},console:{info(){}},window:repeatedWindow,location:{protocol:'https:',hostname:'github.com'},ZW_CONFIG:{enabled:true,blocked:[],diagnostics:true}});
+vm.runInContext('delete Object.hasOwn;',repeatedCtx);
+vm.runInContext(script,repeatedCtx);
+const firstReport=repeatedWindow.__ZrazeWebFixLocalReportV1;
+const firstIdle=repeatedWindow.requestIdleCallback;
+vm.runInContext(script,repeatedCtx);
+assert.equal(repeatedWindow.__ZrazeWebFixLocalReportV1,firstReport);
+assert.equal(repeatedWindow.requestIdleCallback,firstIdle);
+assert.equal(repeatedWindow.calls,2);
+for(const config of [null,undefined,{}, {enabled:true}, {enabled:true,blocked:'github.com'}]){
+  const win={};
+  const ctx=vm.createContext({URL:class extends URL {},console,window:win,location:{protocol:'https:',hostname:'github.com'},ZW_CONFIG:config});
+  vm.runInContext('delete Object.hasOwn;',ctx);
+  assert.doesNotThrow(()=>vm.runInContext(script,ctx));
+  assert.equal(vm.runInContext('typeof Object.hasOwn',ctx),'undefined');
+}
+console.log('Duplicate document and malformed config tests passed.');
