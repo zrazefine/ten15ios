@@ -17,7 +17,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.2";
+static NSString *const ZWVersion=@"0.5.3";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -437,7 +437,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         if(self.host.length){
             [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
             BOOL remote=[ActivePolicy()[@"disabledProfiles"] containsObject:self.host];
-            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
+            [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Профиль сайта и оформление; общие исправления не затрагиваются",@"Site profile and appearance; universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
             if(ModeHostAllowed(self.host)){
                 NSString *mode=SiteMode(self.host);
                 NSString *name=[mode isEqualToString:@"desktop"]?L(@"Настольная",@"Desktop"):[mode isEqualToString:@"mobile"]?L(@"Мобильная",@"Mobile"):L(@"Как в приложении",@"App default");
