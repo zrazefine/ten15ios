@@ -18,7 +18,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.17";
+static NSString *const ZWVersion=@"0.5.18";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -410,6 +410,10 @@ static BOOL ZWCanExpand(WKWebView *web){
 @property(nonatomic) UIScrollViewContentInsetAdjustmentBehavior originalInsetBehavior;
 @property(nonatomic) BOOL attached;
 @property(nonatomic,strong) NSTimer *backgroundTimer;
+@property(nonatomic,strong) UIView *viewport;
+@property(nonatomic,copy) NSArray<NSLayoutConstraint *> *viewportConstraints;
+@property(nonatomic) BOOL originalClips;
+@property(nonatomic) BOOL originalScrollClips;
 - (void)closeFullscreen;
 - (void)restoreWeb;
 @end
@@ -418,6 +422,11 @@ static BOOL ZWCanExpand(WKWebView *web){
     [super viewDidLoad];
     self.view.backgroundColor=self.web.underPageBackgroundColor ?: UIColor.systemBackgroundColor;
     self.modalInPresentation=YES;
+    self.view.clipsToBounds=YES;
+    self.viewport=[UIView new];
+    self.viewport.clipsToBounds=YES;
+    self.viewport.backgroundColor=self.view.backgroundColor;
+    [self.view addSubview:self.viewport];
 }
 - (BOOL)prefersStatusBarHidden{return YES;}
 - (BOOL)accessibilityPerformEscape{
@@ -426,6 +435,7 @@ static BOOL ZWCanExpand(WKWebView *web){
 - (void)updateBackground{
     UIColor *color=self.web.underPageBackgroundColor ?: UIColor.systemBackgroundColor;
     if(![self.view.backgroundColor isEqual:color])self.view.backgroundColor=color;
+    if(![self.viewport.backgroundColor isEqual:color])self.viewport.backgroundColor=color;
 }
 - (CGRect)webFrame{
     // Keep web controls out of the notch and side cutouts while the native
@@ -435,7 +445,9 @@ static BOOL ZWCanExpand(WKWebView *web){
     CGFloat top=MAX(12.0,MAX(safe.top,windowSafe.top));
     CGFloat left=MAX(safe.left,windowSafe.left);
     CGFloat right=MAX(safe.right,windowSafe.right);
-    return UIEdgeInsetsInsetRect(self.view.bounds,UIEdgeInsetsMake(top,left,0,right));
+    CGFloat bottom=MAX(safe.bottom,windowSafe.bottom);
+    // Avoid placing links or text underneath the home indicator.
+    return UIEdgeInsetsInsetRect(self.view.bounds,UIEdgeInsetsMake(top,left,bottom,right));
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
@@ -450,7 +462,11 @@ static BOOL ZWCanExpand(WKWebView *web){
     self.originalFrame=web.frame;self.originalAutoresizing=web.autoresizingMask;
     self.originalTranslates=web.translatesAutoresizingMaskIntoConstraints;
     self.originalInsetBehavior=web.scrollView.contentInsetAdjustmentBehavior;
+    self.originalClips=web.clipsToBounds;
+    self.originalScrollClips=web.scrollView.clipsToBounds;
     // Use native geometry only. Keep page styles and browser policies intact.
+    web.clipsToBounds=YES;
+    web.scrollView.clipsToBounds=YES;
     web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     NSMutableArray *constraints=[NSMutableArray array];
     // UIKit removes ancestor constraints when detaching a view. Keep only the
@@ -465,19 +481,45 @@ static BOOL ZWCanExpand(WKWebView *web){
     [NSLayoutConstraint deactivateConstraints:self.originalConstraints];
     self.attached=YES;
     [web removeFromSuperview];
-    web.translatesAutoresizingMaskIntoConstraints=YES;
-    web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    [self.view insertSubview:web atIndex:0];
-    web.frame=[self webFrame];
+    self.viewport.frame=[self webFrame];
+    web.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.viewport addSubview:web];
+    self.viewportConstraints=@[
+        [web.topAnchor constraintEqualToAnchor:self.viewport.topAnchor],
+        [web.bottomAnchor constraintEqualToAnchor:self.viewport.bottomAnchor],
+        [web.leadingAnchor constraintEqualToAnchor:self.viewport.leadingAnchor],
+        [web.trailingAnchor constraintEqualToAnchor:self.viewport.trailingAnchor]
+    ];
+    [NSLayoutConstraint activateConstraints:self.viewportConstraints];
+    [self.viewport layoutIfNeeded];
     objc_setAssociatedObject(web,&ZWFullscreenKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self updateBackground];
     __weak typeof(self) weakSelf=self;
-    self.backgroundTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(__unused NSTimer *timer){[weakSelf updateBackground];}];
+    self.backgroundTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(__unused NSTimer *timer){
+        ZWFullscreen *strongSelf=weakSelf;
+        if(!strongSelf.attached)return;
+        if(strongSelf.web.superview!=strongSelf.viewport){
+            // A host-owned replacement of the page must not leave a blank modal.
+            if(!strongSelf.presentedViewController)[strongSelf closeFullscreen];
+            return;
+        }
+        [strongSelf updateBackground];
+        [strongSelf layoutViewport];
+    }];
+}
+- (void)layoutViewport{
+    if(!self.attached||self.web.superview!=self.viewport)return;
+    CGRect frame=[self webFrame];
+    if(!CGRectEqualToRect(self.viewport.frame,frame))self.viewport.frame=frame;
+    [self.viewport setNeedsLayout];
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
-    if(self.attached&&self.web.superview==self.view)
-        self.web.frame=[self webFrame];
+    [self layoutViewport];
+}
+- (void)viewSafeAreaInsetsDidChange{
+    [super viewSafeAreaInsetsDidChange];
+    [self layoutViewport];
 }
 - (void)restoreWeb{
     [self.backgroundTimer invalidate];self.backgroundTimer=nil;
@@ -486,12 +528,16 @@ static BOOL ZWCanExpand(WKWebView *web){
     WKWebView *web=self.web;
     objc_setAssociatedObject(web,&ZWFullscreenKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIView *parent=self.originalParent;
+    [NSLayoutConstraint deactivateConstraints:self.viewportConstraints];
+    self.viewportConstraints=nil;
     // If the host already moved its web view, do not fight its lifecycle.
-    if(web.superview!=self.view)return;
+    if(web.superview!=self.viewport){self.originalConstraints=nil;return;}
     [web removeFromSuperview];
     web.translatesAutoresizingMaskIntoConstraints=self.originalTranslates;
     web.autoresizingMask=self.originalAutoresizing;
     web.scrollView.contentInsetAdjustmentBehavior=self.originalInsetBehavior;
+    web.clipsToBounds=self.originalClips;
+    web.scrollView.clipsToBounds=self.originalScrollClips;
     web.frame=self.originalFrame;
     if(parent){
         [parent insertSubview:web atIndex:MIN(self.originalIndex,parent.subviews.count)];
