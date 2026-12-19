@@ -6,7 +6,7 @@ const {PNG}=require(process.env.ZW_RENDER_DEPS+'/pngjs');
 const source=fs.readFileSync(__dirname+'/polyfills.js','utf8');
 const fixture='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+
 'html,body{margin:0;background:#18191b;color:#e8eaed;font:16px Arial}#rso{width:100%;display:flow-root}'+
-'.MjjYud,.module{background:#202124;margin:0 0 10px}.panel{background:#202124;padding:18px}.square{background:#202124;padding:14px}'+
+'.MjjYud,.module{background:#1c1d1f;margin:0 0 10px;display:flow-root}.panel{background:#222429;padding:18px}.square{background:#222429;padding:14px}#questions>.panel,#overview>.panel{margin-bottom:8px}'+
 'h2,h3{margin:0 0 12px}a{color:#a8c7fa}button{background:#303134;color:white;border:1px solid #5f6368;border-radius:20px;padding:12px}'+
 '.row{padding:10px;border-top:1px solid #555}.floating{position:absolute;top:22px;right:-5px;background:#303134;padding:10px;z-index:2}'+
 '</style><main id="main"><div id="rso">'+
@@ -30,6 +30,10 @@ const fixture='<!doctype html><meta charset="utf-8"><meta name="viewport" conten
     for(const id of ['standard','questions','overview']){
       const loc=page.locator('#'+id),r=await loc.boundingBox();
       assert.equal(await loc.evaluate(e=>getComputedStyle(e).overflow),'hidden');
+      assert.equal(await loc.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(34, 36, 41)',id+' native color');
+      // Match the screenshot defect: darker strips beneath shorter inner panels.
+      assert.deepEqual(pixel(Math.floor(r.x+r.width/2),Math.floor(r.y+r.height-2)),[34,36,41],id+' bottom color');
+      assert.deepEqual(pixel(Math.floor(r.x+r.width/2),Math.floor(r.y+2)),[34,36,41],id+' top color');
       // Outside the radius, all four corner pixels must be page background.
       for(const [x,y] of [[r.x+1,r.y+1],[r.x+r.width-2,r.y+1],[r.x+1,r.y+r.height-2],[r.x+r.width-2,r.y+r.height-2]]){
         assert.deepEqual(pixel(Math.floor(x),Math.floor(y)),[24,25,27],id+' corner');
@@ -45,6 +49,6 @@ const fixture='<!doctype html><meta charset="utf-8"><meta name="viewport" conten
     assert.equal(await page.locator('#with-menu').evaluate(e=>getComputedStyle(e).overflow),'visible');
     await page.locator('#trigger').click();await page.waitForTimeout(200);
     assert.equal(await page.locator('#with-menu').evaluate(e=>getComputedStyle(e).overflow),'hidden');
-    console.log('Google synthetic browser rendering: four corners, questions, overview and menus passed.');
+    console.log('Google synthetic browser rendering: corners, uniform top/bottom colors, shorter panels and menus passed.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
