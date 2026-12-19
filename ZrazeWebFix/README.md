@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.16 Beta
+# ZrazeWebFix 0.5.17 Beta
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -79,3 +79,7 @@ Adds an experimental fullscreen action for the currently visible HTTP(S) WKWebVi
 ## 0.5.16
 
 The existing web view now fills the controller bounds, including the former top and bottom safe-area strips. Original automatic scroll inset behavior is restored on exit; the exit control remains in the safe area and displays the page origin. Optional exact-host automatic fullscreen is available only in the Google app, for a visible foreground HTTPS view, excluding known authentication/payment routes. An experimental Google deep-link shortcut can be copied into Apple's Shortcuts app; Google does not document this scheme and it may not work on some app versions. No URL is read from the clipboard or collected automatically. Test edge layout, rotation, keyboard, navigation, host dialogs, exit restoration, per-host opt-in, and shortcut support on actual iOS before relying on the feature. Compatibility JavaScript unchanged.
+
+## 0.5.17
+
+Removes the floating origin/close overlay from fullscreen. The three-finger triple-tap opens the Sites tab directly, where the current host and exit action are available. VoiceOver escape is also supported. Fullscreen uses the native top and horizontal safe areas, a minimum 12-point top margin, and WebKit's page background color rather than fixed black bars. The Google shortcut action explicitly enables auto fullscreen for an eligible host, copies the experimental origin-only Google link, and opens Apple's shortcut editor. Adding Open URLs, pasting the link, testing it and confirming Home Screen addition remain manual. Google deep-link support is not guaranteed. No changes to authentication, security policies or JavaScript compatibility. Actual iOS device testing pending.
