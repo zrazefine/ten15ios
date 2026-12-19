@@ -19,7 +19,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.5";
+static NSString *const ZWVersion=@"0.5.6";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -456,7 +456,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
     }else if(page==2){
         [r addObject:ZWRow(@"httpStatus",L(@"HTTP-ответ",@"HTTP response"),L(@"Последний доступный ответ главной страницы",@"Last observed main-page response"),@"action",NO)];
-        [r addObject:ZWRow(@"googleCheck",L(@"Проверка оформления Google",@"Google appearance test"),L(@"Проверка наличия стилей и блоков выдачи",@"Check stylesheet and matched result blocks"),@"action",NO)];
+        [r addObject:ZWRow(@"googleCheck",L(@"Структура выдачи Google",@"Google result structure"),L(@"Локальные счётчики разметки без текста страницы",@"Local structure counts without page text"),@"action",NO)];
         [r addObject:ZWRow(@"streams",L(@"Проверка потоков ChatGPT",@"ChatGPT stream test"),L(@"Локальная проверка без сетевых запросов",@"Local test without network requests"),@"action",NO)];
         [r addObject:ZWRow(@"injection",L(@"Проверка внедрения",@"Injection check"),L(@"Проверка исполнения скрипта в странице",@"Check script execution in the page"),@"action",NO)];
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
@@ -590,11 +590,32 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         NSString *message;
         if(!error&&[result isKindOfClass:NSDictionary.class]){
             NSDictionary *d=result;
-            BOOL installed=[d[@"installed"] isKindOfClass:NSNumber.class]&&[d[@"installed"] boolValue];
-            NSInteger n=[d[@"matches"] isKindOfClass:NSNumber.class]?MAX(0,MIN(999,[d[@"matches"] integerValue])):0;
-            message=[NSString stringWithFormat:@"%@: %@\n%@: %ld",L(@"Стили",@"Stylesheet"),installed?L(@"Установлены",@"Installed"):L(@"Не установлены",@"Not installed"),L(@"Найдено блоков",@"Matched result blocks"),(long)n];
-        }else message=L(@"В этой странице профиль оформления недоступен. Возможна нативная выдача Google или другой формат страницы.",@"Appearance profile unavailable on this page. Google may be using native search results or another page format.");
-        [weakSelf showMessage:L(@"Оформление Google",@"Google appearance") message:message];
+            NSInteger (^count)(NSString *)=^NSInteger(NSString *key){id v=d[key];return [v isKindOfClass:NSNumber.class]?MAX(0,MIN(999,[v integerValue])):0;};
+            BOOL (^flag)(NSString *)=^BOOL(NSString *key){id v=d[key];return [v isKindOfClass:NSNumber.class]&&[v boolValue];};
+            NSString *(^tags)(NSString *)=^NSString *(NSString *key){
+                NSDictionary *v=[d[key] isKindOfClass:NSDictionary.class]?d[key]:@{};
+                NSMutableArray *parts=[NSMutableArray array];
+                for(NSString *tag in @[@"A",@"DIV",@"SPAN",@"SECTION",@"ARTICLE",@"LI",@"MAIN",@"TD",@"OTHER"]){
+                    id n=v[tag];if([n isKindOfClass:NSNumber.class]&&[n integerValue]>0)
+                        [parts addObject:[NSString stringWithFormat:@"%@:%ld",tag,(long)MIN(200,[n integerValue])]];
+                }
+                return parts.count?[parts componentsJoinedByString:@" "]:@"—";
+            };
+            NSString *kind=[@[@"html",@"text",@"other"] containsObject:d[@"kind"]?:@""]?d[@"kind"]:@"?";
+            NSString *ready=[@[@"complete",@"interactive",@"loading"] containsObject:d[@"ready"]?:@""]?d[@"ready"]:@"?";
+            message=[NSString stringWithFormat:
+                @"%@: %@ / %@\n%@: %@ / CSSOM %@\n%@: %ld\n#rso: %ld · #search: %ld · #main: %ld\nmain/role: %ld · body: %@\nh2: %ld · h3: %ld · role: %ld\n%@: %ld / %ld\n%@: %ld / %ld\niframe: %ld\n%@: %@\n%@: %@",
+                L(@"Документ",@"Document"),kind,ready,
+                L(@"Стили",@"Stylesheet"),flag(@"installed")?@"✓":@"—",flag(@"styleSheet")?@"✓":@"—",
+                L(@"Найдено блоков",@"Matched result blocks"),(long)count(@"matches"),
+                (long)count(@"rso"),(long)count(@"search"),(long)count(@"main"),
+                (long)count(@"semanticMain"),flag(@"body")?@"✓":@"—",
+                (long)count(@"h2"),(long)count(@"h3"),(long)count(@"roles"),
+                L(@"Ссылки / заголовки со ссылками",@"Links / linked headings"),(long)count(@"links"),(long)count(@"linked"),
+                L(@"Старые / новые блоки",@"Classic / modern blocks"),(long)count(@"classic"),(long)count(@"modern"),
+                (long)count(@"frames"),L(@"Родитель",@"Parent"),tags(@"parents"),L(@"Уровень выше",@"Grandparent"),tags(@"grandparents")];
+        }else message=L(@"Профиль оформления недоступен. Проверьте внедрение и откройте веб-выдачу Google. Нативный интерфейс приложения не поддерживается.",@"Appearance profile unavailable. Check injection and open Google web results. Native app UI is not supported.");
+        [weakSelf showMessage:L(@"Структура Google",@"Google structure") message:message];
     }];
 }
 - (void)streamCheck {
