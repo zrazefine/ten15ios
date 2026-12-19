@@ -34,3 +34,5 @@ Build 0.5.13: first-card spacing, custom surfaces and popup detection.
 Build 0.5.14: remove Google appearance customization; preserve existing site compatibility.
 
 Build 0.5.15: fullscreen view and Home Screen guidance.
+
+Build 0.5.16: edge-to-edge fullscreen, Google auto fullscreen and experimental shortcut.
