@@ -13,10 +13,43 @@ static NSString *const SiteModesKey = @"org.zrazefine.webfix.siteModes";
 static NSString *const PolicyStateKey = @"org.zrazefine.webfix.policyState";
 static NSString *const AutoUpdatesKey = @"org.zrazefine.webfix.autoUpdates";
 static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
+static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey;
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
-static BOOL Enabled(void) { return [Defaults() objectForKey:EnabledKey] == nil || [Defaults() boolForKey:EnabledKey]; }
+static NSDictionary *Recovery(void) {
+    id raw=[Defaults() objectForKey:RecoveryKey];
+    return [raw isKindOfClass:NSDictionary.class]?raw:@{};
+}
+static BOOL RecoveryActive(void){return [Recovery()[@"safe"] boolValue];}
+static BOOL Enabled(void) {
+    return !RecoveryActive()&&([Defaults() objectForKey:EnabledKey]==nil||[Defaults() boolForKey:EnabledKey]);
+}
+static void SaveRecovery(BOOL pending,NSInteger failures,BOOL safe) {
+    [Defaults() setObject:@{@"pending":@(pending),@"failures":@(MAX(0,MIN(2,failures))),@"safe":@(safe)} forKey:RecoveryKey];
+}
+// Best-effort interrupted-initialization detection, not a general app crash detector.
+// Only mark the small synchronous section that installs our user script.
+static BOOL RecoveryInitialized=NO;
+static void PrepareRecovery(void){
+    if(RecoveryInitialized)return;
+    RecoveryInitialized=YES;
+    NSDictionary *r=Recovery();
+    NSInteger failures=MAX(0,MIN(2,[r[@"failures"] integerValue]));
+    if([r[@"pending"] boolValue])failures=MIN(2,failures+1);
+    SaveRecovery(NO,failures,[r[@"safe"] boolValue]||failures>=2);
+}
+static BOOL BeginInstallation(void){
+    PrepareRecovery();
+    if(!Enabled())return NO;
+    SaveRecovery(YES,[Recovery()[@"failures"] integerValue],NO);
+    return YES;
+}
+static void EndInstallation(BOOL success){
+    NSInteger failures=success?0:MIN(2,[Recovery()[@"failures"] integerValue]+1);
+    SaveRecovery(NO,failures,failures>=2);
+}
+static void ClearRecovery(void){SaveRecovery(NO,0,NO);}
 static NSArray<NSString *> *Blocked(void) {
     id a = [Defaults() objectForKey:BlockedKey];
     return [a isKindOfClass:NSArray.class] ? a : @[];
@@ -87,7 +120,7 @@ static void ApplySiteMode(WKWebView *view,WKNavigationAction *action,WKNavigatio
 // its original decision, authentication handlers, and all other callbacks.
 typedef void (*ZWPolicyIMP)(id,SEL,WKWebView *,WKNavigationAction *,WKWebpagePreferences *,void (^)(WKNavigationActionPolicy,WKWebpagePreferences *));
 static void InstallModeHook(id delegate) {
-    if(!delegate||!SiteModes().count)return;
+    if(!delegate||!Enabled()||!SiteModes().count)return;
     Class cls=object_getClass(delegate);
     SEL sel=@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:);
     @synchronized(WKWebView.class){
@@ -333,7 +366,8 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     NSMutableArray *r=[NSMutableArray array];
     NSInteger page=self.segments.selectedSegmentIndex;
     if(page==0){
-        [r addObject:ZWRow(@"enabled",L(@"Исправления",@"Compatibility"),L(@"Отключение — безопасный режим",@"Off = safe mode"),@"switch",Enabled())];
+        [r addObject:ZWRow(@"enabled",L(@"Исправления",@"Compatibility"),RecoveryActive()?L(@"Защитный режим после незавершённых установок",@"Recovery mode after interrupted installations"):L(@"Отключение — безопасный режим",@"Off = safe mode"),@"switch",Enabled())];
+        if(RecoveryActive())[r addObject:ZWRow(@"recover",L(@"Восстановить исправления",@"Restore compatibility"),L(@"Сброс защиты после проверки",@"Reset recovery after review"),@"action",NO)];
         NSArray *groups=@[
             @[@"javascript",@"JavaScript",L(@"Современные функции языка",@"Modern language methods")],
             @[@"webapi",@"Web API",L(@"Работа с URL, файлами и ответами",@"URL, files and response helpers")],
@@ -366,7 +400,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Названия исправлений и счётчики ошибок",@"Patch names and error counts"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
         [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
     }else{
-        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.3 · Experimental",@"info",NO)];
+        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.4 · Experimental",@"info",NO)];
         [r addObject:ZWRow(@"app",L(@"Приложение",@"Application"),NSBundle.mainBundle.bundleIdentifier ?: @"—",@"info",NO)];
         NSString *lang=[Defaults() stringForKey:LanguageKey] ?: @"auto";
         [r addObject:ZWRow(@"language",L(@"Язык",@"Language"),[lang isEqualToString:@"ru"]?@"Русский":[lang isEqualToString:@"en"]?@"English":L(@"Автоматически",@"Automatic"),@"action",NO)];
@@ -406,7 +440,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 - (void)toggle:(UISwitch *)sender {
     if(sender.tag<0||sender.tag>=self.rows.count)return;
     NSString *key=self.rows[sender.tag][@"id"];
-    if([key isEqualToString:@"enabled"])[Defaults() setBool:sender.on forKey:EnabledKey];
+    if([key isEqualToString:@"enabled"]){if(sender.on&&RecoveryActive())ClearRecovery();[Defaults() setBool:sender.on forKey:EnabledKey];if(!sender.on)PolicyEpoch++;}
     else if([key isEqualToString:@"autoUpdates"]){
         [Defaults() setBool:sender.on forKey:AutoUpdatesKey];if(!sender.on)PolicyEpoch++;
         __weak typeof(self) weakSelf=self;
@@ -475,6 +509,12 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
     if([key isEqualToString:@"test"]){[self test];return;}
+    if([key isEqualToString:@"recover"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Восстановить исправления?",@"Restore compatibility?") message:L(@"Защита сработала после повторных незавершённых установок. Это не обязательно означает сбой твика. Перезапустите приложение после восстановления.",@"Recovery was triggered after repeated interrupted installations. This does not necessarily mean the tweak caused a crash. Restart the app after restoring.") preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Восстановить",@"Restore") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){ClearRecovery();[Defaults() setBool:YES forKey:EnabledKey];self.changed=YES;[self refresh];}]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];return;
+    }
     if([key isEqualToString:@"report"]){[self report];return;}
     if([key isEqualToString:@"checkUpdates"]){
         __weak typeof(self) weakSelf=self;
@@ -536,7 +576,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Сбросить настройки?",@"Reset settings?") message:L(@"Все исключения и переключатели будут сброшены.",@"All exclusions and switches will be reset.") preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:L(@"Сбросить",@"Reset") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){
             for(NSString *k in @[EnabledKey,BlockedKey,DiagnosticsKey,LanguageKey,DisabledProfilesKey,DisabledGroupsKey,SiteModesKey,AutoUpdatesKey,LastCheckKey])[Defaults() removeObjectForKey:k];
-            ResetPolicy();
+            ResetPolicy();ClearRecovery();
             self.changed=YES;
             NSArray *titles=@[L(@"Общие",@"General"),L(@"Сайты",@"Sites"),L(@"Тесты",@"Tests"),L(@"Инфо",@"About")];
             for(NSUInteger i=0;i<titles.count;i++)[self.segments setTitle:titles[i] forSegmentAtIndex:i];
@@ -576,17 +616,12 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 @end
 static void Setup(WKWebView *view) {
     if (!view) return;
-    CheckPolicy(NO,nil);
-    InstallModeHook(view.navigationDelegate);
-    WKUserContentController *controller=view.configuration.userContentController;
-    if (controller && !objc_getAssociatedObject(controller,&ScriptKey)) {
-        NSString *source=ScriptSource();
-        if (source) {
-            WKUserScript *script=[[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
-            [controller addUserScript:script];
-            objc_setAssociatedObject(controller,&ScriptKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
+    if(!NSThread.isMainThread){
+        __weak WKWebView *weakView=view;
+        dispatch_async(dispatch_get_main_queue(),^{Setup(weakView);});return;
     }
+    PrepareRecovery();
+    // Keep recovery settings accessible even when all web patches are disabled.
     if (!objc_getAssociatedObject(view,&GestureKey)) {
         UITapGestureRecognizer *g=[[UITapGestureRecognizer alloc] initWithTarget:ZWMenu.shared action:@selector(open:)];
         g.numberOfTouchesRequired=3;g.numberOfTapsRequired=3;
@@ -595,6 +630,25 @@ static void Setup(WKWebView *view) {
         [view addGestureRecognizer:g];
         objc_setAssociatedObject(view,&GestureKey,g,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    if(!Enabled())return;
+    CheckPolicy(NO,nil);
+    WKUserContentController *controller=view.configuration.userContentController;
+    if (!controller||objc_getAssociatedObject(controller,&ScriptKey)||!BeginInstallation())return;
+    BOOL success=NO;
+    @try {
+        NSString *source=ScriptSource();
+        if(source){
+            WKUserScript *script=[[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
+            [controller addUserScript:script];
+            objc_setAssociatedObject(controller,&ScriptKey,script,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            success=YES;
+        }
+    } @catch (__unused NSException *exception) {
+        // Do not catch unrelated host errors or record exception contents.
+    } @finally {
+        EndInstallation(success);
+    }
+    if(Enabled())InstallModeHook(view.navigationDelegate);
 }
 @interface WKWebView (ZWCompat)
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration __attribute__((objc_method_family(init)));
@@ -603,7 +657,7 @@ static void Setup(WKWebView *view) {
 @end
 @implementation WKWebView (ZWCompat)
 - (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate {
-    InstallModeHook(delegate);
+    if(NSThread.isMainThread&&objc_getAssociatedObject(self,&GestureKey))InstallModeHook(delegate);
     [self zw_setNavigationDelegate:delegate];
 }
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
