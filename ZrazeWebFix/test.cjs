@@ -201,3 +201,26 @@ assert.equal(l("(()=>{const a=new AbortController();a.abort('early');return Abor
   assert.equal(signal.reason.name,'TimeoutError');
   console.log('Legacy GitHub API and execution marker tests passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+// Legacy visibility fallback and scoped UI bundle.
+function uiFixture(host,groups=[],disabledProfiles=[]){
+  let loads=0;
+  const window={};
+  const ctx=vm.createContext({URL:class extends URL {},console,window,location:{protocol:'https:',hostname:host},ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,disabledProfiles,diagnostics:false},ZW_GITHUB_UI(){loads++;vm.runInContext('HTMLElement.prototype.showPopover=function(){};',ctx);}});
+  const r=s=>vm.runInContext(s,ctx);
+  r("globalThis.Element=class {constructor(){this.isConnected=true;this.style={display:'block',visibility:'visible',opacity:'1'};}getClientRects(){return [1];}};globalThis.HTMLElement=class extends Element {};globalThis.getComputedStyle=e=>e.style;");
+  r(script);
+  return {r,loads};
+}
+const ui=uiFixture('github.com');
+assert.equal(ui.loads,1);
+assert.equal(ui.r("new Element().checkVisibility()"),true);
+assert.equal(ui.r("(()=>{const e=new Element();e.style.opacity='0';return e.checkVisibility({checkOpacity:true})})()"),false);
+assert.equal(ui.r("(()=>{const e=new Element();e.parentElement=new Element();e.parentElement.style.display='none';return e.checkVisibility()})()"),false);
+assert.equal(ui.r("(()=>{const e=new Element();e.isConnected=false;return e.checkVisibility()})()"),false);
+assert.equal(uiFixture('example.org').loads,0);
+assert.equal(uiFixture('github.com',['profiles']).loads,0);
+assert.equal(uiFixture('github.com',[],['github.com']).loads,0);
+assert.equal(uiFixture('github.com',['webapi']).r("typeof Element.prototype.checkVisibility"),'undefined');
+console.log('Visibility and scoped UI integration fixtures passed.');
