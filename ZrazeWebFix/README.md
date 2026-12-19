@@ -67,3 +67,7 @@ Adds ChatGPT-scoped native-backed TextDecoderStream, TextEncoderStream, and Read
 ## 0.5.5 regression recovery candidate
 
 Rebase core compatibility on 0.5.2, retain login exclusions, make ChatGPT stream experiments opt-in and off by default, and provide separate Google appearance controls. Broaden Google legacy result selectors, insert the stylesheet independently of whether matching nodes exist at document start, and report matched nodes on demand. These changes do not prove the cause of the reported GitHub failure; live-device tests remain necessary. Google native UI and server-provided layouts cannot be replaced by this stylesheet. Authentication and region checks remain untouched. Existing user settings are preserved; use the existing reset settings action if desired, followed by app restart.
+
+## 0.5.6
+
+Adds Google search structure diagnostics to identify unsupported legacy markup: bounded counts of fixed selectors, linked headings, frame count, parent/grandparent tag categories, document and stylesheet status. No page text, search queries, URLs or arbitrary attributes are collected. Existing site compatibility and styling rules are unchanged. The report is local and is opened manually in the Tests tab.
