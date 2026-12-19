@@ -75,3 +75,7 @@ Adds Google search structure diagnostics to identify unsupported legacy markup: 
 ## 0.5.7
 
 Minimal card appearance based on concept 1, using modern Google .MjjYud and .g wrappers in #rso, #main and #search. Styles existing linked heading containers only, avoids nested card duplication, handles dynamically inserted results, preserves original colors, content, ordering, links and advertising labels. The diagnostic now shows styled blocks / candidate blocks. GitHub and ChatGPT helpers unchanged. Native browser chrome cannot be restyled through this feature; device appearance is unverified.
+
+## 0.5.8
+
+Unifies large plain Google result surfaces using their existing computed background colors and removes duplicate outer padding. Keeps small and interactive backgrounds, media, links, and labels intact. Adds side spacing and consistent rounding. Changes only Google appearance; device rendering remains to be verified.
