@@ -32,3 +32,5 @@ Build 0.5.12: consistent native card background and pixel color regression check
 Build 0.5.13: first-card spacing, custom surfaces and popup detection.
 
 Build 0.5.14: remove Google appearance customization; preserve existing site compatibility.
+
+Build 0.5.15: fullscreen view and Home Screen guidance.
