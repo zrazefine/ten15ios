@@ -16,3 +16,5 @@ Build 0.5.4: ChatGPT stream compatibility and local diagnostics.
 Build 0.5.5: baseline recovery and isolated site options.
 
 Build 0.5.6: Google structure diagnostics.
+
+Build 0.5.7: minimal Google card style using device structure diagnostics.
