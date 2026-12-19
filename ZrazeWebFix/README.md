@@ -83,3 +83,7 @@ Unifies large plain Google result surfaces using their existing computed backgro
 ## 0.5.9
 
 Google cards now clip protruding rectangular corners in their normal state and suppress duplicate borders on full-size structural wrappers. Focused controls and open menu/dialog containers retain overflow visibility. Partial-height separators and other site profiles remain unchanged. Actual device rendering and interactive menus must still be checked.
+
+## 0.5.10
+
+Google appearance uses a single native rounded result panel rather than painting a second background and border around it. Native layout measurements are taken before applying card styles. Outer wrappers with a detected native panel are transparent and do not clip interactive content. Actual rendering on device is not yet verified. Other site profiles are unchanged.
