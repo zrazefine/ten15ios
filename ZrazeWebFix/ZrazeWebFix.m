@@ -139,7 +139,8 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
     }else if(page==2){
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
-        [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Только названия и число исправлений",@"Patch names/count only"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
+        [r addObject:ZWRow(@"report",L(@"Применённые исправления",@"Applied patches"),L(@"Локальный отчёт текущей страницы",@"Local report for the current page"),@"action",NO)];
+        [r addObject:ZWRow(@"log",L(@"Журнал в консоли",@"Console diagnostics"),L(@"Названия исправлений и счётчики ошибок",@"Patch names and error counts"),@"switch",[Defaults() boolForKey:DiagnosticsKey])];
         [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
     }else{
         [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.2 · Experimental",@"info",NO)];
@@ -191,6 +192,42 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
 }
+- (void)report {
+    WKWebView *view=self.webView;
+    if(!view){[self showMessage:L(@"Отчёт",@"Report") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
+    // The page can forge its own values. Treat results as untrusted display-only data.
+    NSString *js=@"(function(){try{var f=window.__ZrazeWebFixLocalReportV1;if(typeof f!=='function')return null;var r=f();if(!r||r.version!==1)return null;return {version:1,profile:typeof r.profile==='string'?r.profile.slice(0,32):'',patches:Array.isArray(r.patches)?r.patches.slice(0,128).filter(function(x){return typeof x==='string';}).map(function(x){return x.slice(0,80);}):[],errors:{script:Number(r.errors&&r.errors.script)||0,resource:Number(r.errors&&r.errors.resource)||0,rejection:Number(r.errors&&r.errors.rejection)||0}};}catch(e){return null;}})()";
+    __weak typeof(self) weakSelf=self;
+    [view evaluateJavaScript:js completionHandler:^(id result,NSError *error){
+        if(error||![result isKindOfClass:NSDictionary.class]){
+            [weakSelf showMessage:L(@"Отчёт",@"Report") message:L(@"Отчёт недоступен. Включите диагностику и перезапустите приложение.",@"No report available. Enable diagnostics and restart the app.")];return;
+        }
+        NSDictionary *r=result;
+        NSMutableArray<NSString *> *patches=[NSMutableArray array];
+        NSArray *raw=[r[@"patches"] isKindOfClass:NSArray.class]?r[@"patches"]:@[];
+        NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"] invertedSet];
+        for(id item in raw){
+            if(patches.count>=128)break;
+            if([item isKindOfClass:NSString.class]&&[item length]<=80&&[item length]>0&&[item rangeOfCharacterFromSet:invalid].location==NSNotFound)[patches addObject:item];
+        }
+        NSString *profile=[r[@"profile"] isKindOfClass:NSString.class]?r[@"profile"]:@"";
+        if(![@[@"Google",@"GitHub",@"ChatGPT",@"YouTube",@"Discord",@"Reddit"] containsObject:profile])profile=@"—";
+        NSDictionary *errors=[r[@"errors"] isKindOfClass:NSDictionary.class]?r[@"errors"]:@{};
+        NSMutableArray *counts=[NSMutableArray array];
+        for(NSString *k in @[@"script",@"resource",@"rejection"]){
+            id value=errors[k];
+            NSInteger n=[value isKindOfClass:NSNumber.class]?MAX(0,MIN(9999,[value integerValue])):0;
+            [counts addObject:@(n)];
+        }
+        NSString *message=[NSString stringWithFormat:@"%@: %@\n%@: %lu\n%@: %@\n%@: %@\n%@: %@\n\n%@\n\n%@",
+            L(@"Профиль",@"Profile"),profile,L(@"Исправления",@"Patches"),(unsigned long)patches.count,
+            L(@"Ошибки скриптов",@"Script errors"),counts[0],L(@"Ошибки ресурсов",@"Resource errors"),counts[1],
+            L(@"Необработанные Promise",@"Unhandled promises"),counts[2],
+            patches.count?[patches componentsJoinedByString:@"\n"]:L(@"Нет применённых исправлений",@"No applied patches"),
+            L(@"Данные страницы, не доказательство неисправности твика.",@"Page-reported data; not proof of a tweak fault.")];
+        [weakSelf showMessage:L(@"Локальная диагностика",@"Local diagnostics") message:message];
+    }];
+}
 - (void)test {
     WKWebView *view=self.webView;
     if(!view){[self showMessage:L(@"Диагностика",@"Diagnostics") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
@@ -205,6 +242,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
     if([key isEqualToString:@"test"]){[self test];return;}
+    if([key isEqualToString:@"report"]){[self report];return;}
     if([key isEqualToString:@"resetSite"]){
         SetMember(BlockedKey,self.host,NO);SetMember(DisabledProfilesKey,self.host,NO);
         self.changed=YES;[self refresh];return;
