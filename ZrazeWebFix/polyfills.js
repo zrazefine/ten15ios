@@ -554,10 +554,12 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v6';
+    var styleId='zw-google-search-style-v7';
     var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
     var marker='data-zw-google-card',cardSelector='['+marker+'="1"]';
-    var titleSelector='h3, [role="heading"]';
+    var titleSelector='h2, h3, [role="heading"]';
+    var moduleSelector='#rso > div, #rso > section, #rso > article, #search > div, #search > section, #search > article';
+    var openMarker='data-zw-google-open',openSelector='['+openMarker+'="1"]';
     var surfaceMarker='data-zw-google-surface',surfaceSelector='['+surfaceMarker+'="1"]';
     var edgeMarker='data-zw-google-edge',edgeSelector='['+edgeMarker+'="1"]';
     var panelMarker='data-zw-google-panel',panelSelector='['+panelMarker+'="1"]';
@@ -565,6 +567,31 @@
     function clearGoogleMarkers(marker,selector){
       var list=document.querySelectorAll(selector);
       for(var i=0;i<Math.min(1000,list.length);i++)if(list[i].removeAttribute)list[i].removeAttribute(marker);
+    }
+    // Only release clipping when an actual popup is open, rather than when a
+    // hidden menu exists in the DOM. Ordinary expanded questions remain rounded.
+    function updateGooglePopup(card){
+      if(!card.querySelectorAll||!card.setAttribute||!card.removeAttribute)return;
+      var open=false;
+      try{
+        var popups=card.querySelectorAll('[aria-haspopup][aria-expanded="true"],[role="menu"],[role="dialog"],[role="listbox"]');
+        for(var i=0;i<Math.min(50,popups.length);i++){
+          var n=popups[i];
+          if(!n.getBoundingClientRect||typeof getComputedStyle!=='function')continue;
+          if(n.closest&&n.closest('[hidden],[aria-hidden="true"]'))continue;
+          var r=n.getBoundingClientRect(),s=getComputedStyle(n);
+          if(r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0'){
+            open=true;break;
+          }
+        }
+      }catch(_){}
+      if(open)card.setAttribute(openMarker,'1');else card.removeAttribute(openMarker);
+    }
+    function refreshGooglePopups(){
+      try{
+        var cards=document.querySelectorAll(cardSelector);
+        for(var i=0;i<Math.min(500,cards.length);i++)updateGooglePopup(cards[i]);
+      }catch(_){}
     }
     // Style the actual native panel, not a second painted shell around it.
     function unifyGoogleSurface(card){
@@ -615,17 +642,31 @@
         clearGoogleMarkers(edgeMarker,edgeSelector);
         clearGoogleMarkers(panelMarker,panelSelector);
         clearGoogleMarkers(shellMarker,shellSelector);
+        clearGoogleMarkers(openMarker,openSelector);
         var selected=[];
         // Preserve DOM order, links, contents and labels.
         for(var j=0;j<Math.min(500,candidates.length);j++){
           var el=candidates[j];
-          if(!el||!el.querySelector||!el.setAttribute||!el.querySelector('a[href]')||!el.querySelector(titleSelector))continue;
+          if(!el||!el.querySelector||!el.setAttribute||!el.querySelector(titleSelector)||(!el.querySelector('a[href]')&&!el.querySelector('button,[role="button"]')))continue;
           if(selected.some(function(p){return p.contains(el);}))continue;
           selected.push(el);
         }
+        // Special modules may be direct children of the results root and lack
+        // modern result classes. Only select a heading-bearing interactive module
+        // that is not already covered by, and does not contain, a selected card.
+        var modules=document.querySelectorAll(moduleSelector);
+        for(var m=0;m<Math.min(100,modules.length);m++){
+          var mod=modules[m];
+          if(!mod||!mod.querySelector||!mod.setAttribute||!mod.getBoundingClientRect||
+             !mod.querySelector(titleSelector)||!mod.querySelector('button,[role="button"],[aria-expanded]'))continue;
+          if(selected.some(function(p){return p===mod||p.contains(mod)||mod.contains(p);}))continue;
+          var mr=mod.getBoundingClientRect();
+          if(mr.width<120||mr.height<50)continue;
+          selected.push(mod);
+        }
         // Measure the native layout before applying the outer card CSS.
         selected.forEach(function(el){try{unifyGoogleSurface(el);}catch(_){}});
-        selected.forEach(function(el){el.setAttribute(marker,'1');});
+        selected.forEach(function(el){el.setAttribute(marker,'1');updateGooglePopup(el);});
       }catch(_){}
     }
     var googleStyle=function(){
@@ -635,14 +676,17 @@
           var style=document.createElement('style');style.id=styleId;
           style.textContent=[
             cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:0!important;box-shadow:none!important;box-sizing:border-box!important;background-clip:padding-box!important;}',
-            cardSelector+shellSelector+' {background:transparent!important;overflow:visible!important;}',
+            cardSelector+shellSelector+' {background:transparent!important;}',
             cardSelector+':not('+shellSelector+') {background-color:rgba(128,128,128,.055);}',
             cardSelector+' '+panelSelector+' {border-radius:14px!important;border:0!important;box-shadow:none!important;background-clip:padding-box!important;}',
+            cardSelector+':not('+openSelector+') {overflow:hidden!important;}',
+            cardSelector+':not('+openSelector+') '+panelSelector+' {overflow:hidden!important;}',
+            cardSelector+openSelector+','+cardSelector+openSelector+' '+panelSelector+' {overflow:visible!important;}',
             cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:inherit!important;}',
             cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:14px!important;background-clip:padding-box!important;}',
             cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
             cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
-            cardSelector+' a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
+            cardSelector+' a:focus-visible,'+cardSelector+' button:focus-visible {outline:2px solid currentColor;outline-offset:-2px;}',
             '@media(min-width:768px){'+cardSelector+'{max-width:780px;margin-left:12px!important;margin-right:12px!important;}}',
             '@media(max-width:480px){'+cardSelector+'{margin:8px 8px 10px!important;max-width:calc(100% - 16px);}}'
           ].join('\n');
@@ -662,11 +706,15 @@
         try{
           var root=document.getElementById('main')||document.getElementById('rso')||document.body;
           if(!root)return;
-          var observer=new MutationObserver(function(){
+          var observer=new MutationObserver(function(records){
+            // Popup state is cheap to refresh on visibility/expansion changes.
+            refreshGooglePopups();
+            if(records&&records.length&&!records.some(function(record){return record.type==='childList';}))return;
             if(timer!==null)return;
             timer=window.setTimeout(function(){timer=null;googleStyle();},150);
           });
-          observer.observe(root,{childList:true,subtree:true});
+          observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-expanded','aria-hidden','hidden','class','style']});
+          if(document.addEventListener)document.addEventListener('click',function(){refreshGooglePopups();window.setTimeout(refreshGooglePopups,80);},true);
         }catch(_){}
       }
       if(document.readyState==='loading'&&typeof document.addEventListener==='function')
