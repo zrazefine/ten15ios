@@ -1,0 +1,26 @@
+name: Publish ZrazeWebFix 0.5.14 download
+on:
+  push:
+    branches: [zrazewebfix]
+    paths:
+      - '.github/workflows/zrazewebfix-download.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download verified build and create beta release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download 50488414736 --name ZrazeWebFix-0.5.14-beta --dir "$RUNNER_TEMP/zw"
+          cd "$RUNNER_TEMP/zw"
+          test -s ZrazeWebFix.dylib
+          mv ZrazeWebFix.dylib ZrazeWebFix-0.5.14.dylib
+          gh release create zrazewebfix-0.5.14 ZrazeWebFix-0.5.14.dylib Popover-LICENSE.txt --target e64fe63cf27f5510c2fa28e3f87210d6d56fa4c9 --prerelease --latest=false --title "ZrazeWebFix 0.5.14 Beta" --notes "iOS 15+ compatibility beta. Google search redesign removed. Existing compatibility helpers retained. Device testing remains necessary."
