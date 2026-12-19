@@ -1,6 +1,6 @@
-# ZrazeWebFix 0.4 (experimental)
+# ZrazeWebFix 0.5.0 (beta candidate)
 
-Initial compatibility prototype for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
+Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
 - Three-finger triple tap: monochrome native settings sheet with four sections (General, Sites, Tests, About). Independent toggles for JavaScript, Web API, CSS and site profiles; exact-host exclusions, site reset, capability test, console diagnostics, and immediate RU/EN/automatic language selection.
 - Settings are per app; fully restart the app to apply.
@@ -12,7 +12,7 @@ Initial compatibility prototype for iOS 15+ WKWebView-based apps. The source is 
 - Not yet device-tested. Browser-specific patches, verified individual fixes for live websites, broader CSS/multimedia fixes, general crash recovery and cryptographically signed patch updates are not implemented. A site may still fail because unsupported syntax, CSS, networking or native media features cannot be restored by these helpers.
 - Build with the dedicated GitHub Actions workflow on macOS using the iPhoneOS SDK; output is an ad-hoc-signed experimental dylib for arm64/arm64e. Host application support and signing/injection must be validated on the actual device.
 
-Smoke tests: `node ZrazeWebFix/test.cjs`. These test helpers, including mock Web APIs, CSSOM, site profile scheduling, independent settings groups and local diagnostics, not WebKit integration. The workflow is intentionally manual-only during development; do not start a build until the implementation is ready.
+Smoke tests: `node ZrazeWebFix/test.cjs`. These test helpers, including mock Web APIs, CSSOM, site profile scheduling, independent settings groups and local diagnostics, not WebKit integration. The workflow is gated: normal source commits do not trigger it. An explicit commit to ZrazeWebFix/BUILD_REQUEST on the zrazewebfix branch triggers the first beta build, or workflow_dispatch can be used if the workflow is available on the default branch.
 
 ## Native content mode validation (pending actual iOS build)
 
@@ -25,7 +25,7 @@ Smoke tests: `node ZrazeWebFix/test.cjs`. These test helpers, including mock Web
 
 - Fixed HTTPS URL in this public branch: `ZrazeWebFix/patch-policy.json`. Manual check in About; optional automatic check no more than once per day during app use. Automatic checks are off by default and do not run in safe mode.
 - The ephemeral session does not use browser cookies, credential storage, redirects or cache. It sends a fixed update request, not the current browsing URL. GitHub still receives normal connection metadata, including IP address.
-- Maximum 16 KiB, HTTP 200, exact URL, schema 1, integer revision 1–1,000,000,000. Only known disabled feature groups and exact allowlisted hosts are permitted. Unknown keys, duplicates and executable payloads are rejected. HTTPS and schema validation are not an independent digital signature.
+- Maximum 16 KiB, HTTP 200, exact URL, schema 1, integer revision 1–1,000,000,000. Only known disabled feature groups, exact allowlisted hosts and an optional validated numeric latestCore version are permitted. A newer announced core version is displayed in About; the library never downloads or installs a dylib. Unknown keys, duplicate list entries and executable payloads are rejected. HTTPS and schema validation are not an independent digital signature.
 - Updates can only disable already built-in compatibility groups or site profiles; adding code requires a new dylib. Policy and local preferences are combined so remote rules cannot enable locally disabled features. Apply after restarting host app.
 - Active and previous snapshots are persisted together. Rollback or restore bundled rules preserves the highest accepted revision so an old policy cannot automatically reapply. Pending responses are discarded after rollback/reset.
 - Native device validation pending: valid update, invalid JSON, unknown keys, non-integer revision, duplicate group/host, oversized response, redirect, TLS error, stale revision, rollback during request, reset during request, offline use, and auto-update opt-in. Test actual native validator and transport on iOS; do not infer success from JSON inspection alone.
@@ -36,3 +36,14 @@ Smoke tests: `node ZrazeWebFix/test.cjs`. These test helpers, including mock Web
 - A small recovery state tracks consecutive failed or interrupted native script installations. After two detected failures it leaves compatibility fixes disabled, while keeping the settings gesture available. The user can restore compatibility explicitly and restart the host app. This is best-effort: persistence during abrupt process termination is not guaranteed, and it does not detect general app or WebKit process crashes, nor establish that a patch caused a failure.
 - Safe mode prevents new script installation and automatic policy checks; an app restart is required to remove already registered scripts. Existing host content scripts are not removed.
 - Validation: repeat document injection, malformed config, disabled mode, shared controller, forced native installation errors, interrupted initialization, recovery reset, and restart on actual iOS. The JS cases have mock-environment tests; native cases still require compilation and device testing.
+
+## First beta release gate
+
+Status: source candidate prepared, not compiled or tested on a device. No binary or release is claimed. The build workflow runs Node 22 syntax and full fixture tests, compiles for the iOS 15 deployment target, signs the dylib, checks both architectures and records its SHA-256. A successful build is necessary but not sufficient for device support.
+
+Device acceptance checklist:
+- Confirm app launch without regressions, gesture and menu layout on iPhone and iPad.
+- Confirm document-start scripts actually run on supported WKWebView pages; compare diagnostics with each group enabled and disabled and verify exclusions after app restart.
+- Compare Google Search, GitHub, ChatGPT, YouTube, Discord and Reddit with/without the library; record specific failed features. Verify ordinary authentication, downloads and media without changing native protection.
+- Test browser mode, policy updates/rollback and recovery using the cases above. Verify original host behavior when safe mode is active after restart.
+- Explicitly record unsupported native UI and browser implementations. No guarantee of restoring unsupported WebKit syntax, CSS engine features, codecs or full site functionality. Independent patch signature verification is not implemented; policy is restricted to declarative data over HTTPS.
