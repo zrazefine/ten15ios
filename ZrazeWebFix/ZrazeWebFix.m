@@ -18,7 +18,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.14";
+static NSString *const ZWVersion=@"0.5.15";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -361,6 +361,167 @@ static void SetMember(NSString *key, NSString *value, BOOL member) {
     if (member && values.count<512 && value.length<=253) [values addObject:value];
     [Defaults() setObject:values forKey:key];
 }
+// Use the existing live web view: no second browser, new data store, or
+// alteration of host navigation, authentication or content policy.
+static char ZWFullscreenKey;
+static BOOL ZWWebURL(NSURL *url){
+    NSString *scheme=url.scheme.lowercaseString;
+    return url.host.length&&!url.user.length&&!url.password.length&&
+        ([scheme isEqualToString:@"https"]||[scheme isEqualToString:@"http"]);
+}
+static NSURL *ZWHomeURL(NSURL *url){
+    if(!ZWWebURL(url))return nil;
+    // Do not export session tokens, search terms or account-specific paths.
+    NSURLComponents *parts=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    parts.path=@"/";parts.query=nil;parts.fragment=nil;parts.user=nil;parts.password=nil;
+    return parts.URL;
+}
+static UIView *ZWConstraintView(id item){
+    if([item isKindOfClass:UIView.class])return item;
+    if([item isKindOfClass:UILayoutGuide.class])return ((UILayoutGuide *)item).owningView;
+    return nil;
+}
+static BOOL ZWInsideView(id item, UIView *root){
+    UIView *v=ZWConstraintView(item);
+    return v&&(v==root||[v isDescendantOfView:root]);
+}
+static BOOL ZWCanExpand(WKWebView *web){
+    if(!web||!web.window||!web.superview||!ZWWebURL(web.URL))return NO;
+    if(web.hidden||web.alpha<0.01||CGRectIsEmpty(web.bounds))return NO;
+    if([web.nextResponder isKindOfClass:UIViewController.class])return NO;
+    for(UIView *v=web.superview;v;v=v.superview){
+        if(v.hidden||v.alpha<0.01)return NO;
+        // Don't detach a managed arranged subview from its stack.
+        if([v isKindOfClass:UIStackView.class]&&[((UIStackView *)v).arrangedSubviews containsObject:web])return NO;
+    }
+    return YES;
+}
+@interface ZWFullscreen : UIViewController
+@property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,weak) UIView *originalParent;
+@property(nonatomic,copy) NSArray<NSLayoutConstraint *> *originalConstraints;
+@property(nonatomic) NSUInteger originalIndex;
+@property(nonatomic) CGRect originalFrame;
+@property(nonatomic) UIViewAutoresizing originalAutoresizing;
+@property(nonatomic) BOOL originalTranslates;
+@property(nonatomic) BOOL attached;
+@property(nonatomic,strong) UIButton *exitButton;
+@property(nonatomic,strong) NSTimer *originTimer;
+- (void)closeFullscreen;
+- (void)restoreWeb;
+@end
+@implementation ZWFullscreen
+- (void)viewDidLoad{
+    [super viewDidLoad];
+    self.view.backgroundColor=UIColor.blackColor;
+    self.modalInPresentation=YES;
+    self.exitButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    self.exitButton.translatesAutoresizingMaskIntoConstraints=NO;
+    self.exitButton.tintColor=UIColor.whiteColor;
+    self.exitButton.backgroundColor=[UIColor colorWithWhite:0.08 alpha:0.90];
+    self.exitButton.layer.cornerRadius=17;
+    self.exitButton.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    self.exitButton.titleLabel.lineBreakMode=NSLineBreakByTruncatingMiddle;
+    self.exitButton.contentEdgeInsets=UIEdgeInsetsMake(9,12,9,12);
+    self.exitButton.accessibilityLabel=L(@"Выйти из полноэкранного режима",@"Exit fullscreen");
+    [self.exitButton addTarget:self action:@selector(closeFullscreen) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.exitButton];
+    UILayoutGuide *g=self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.exitButton.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-12],
+        [self.exitButton.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-8],
+        [self.exitButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:g.leadingAnchor constant:12],
+        [self.exitButton.heightAnchor constraintGreaterThanOrEqualToConstant:34]
+    ]];
+    [self updateOrigin];
+}
+- (BOOL)prefersStatusBarHidden{return YES;}
+- (void)updateOrigin{
+    NSURL *url=self.web.URL;
+    NSString *host=url.host?:@"";
+    NSString *scheme=url.scheme.lowercaseString?:@"";
+    NSString *origin=host.length?[NSString stringWithFormat:@"%@://%@%@",scheme,host,url.port?[NSString stringWithFormat:@":%@",url.port]:@""]:L(@"Страница",@"Page");
+    [self.exitButton setTitle:[origin stringByAppendingString:@"  ×"] forState:UIControlStateNormal];
+}
+- (void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if(self.attached)return;
+    WKWebView *web=self.web;
+    if(!ZWCanExpand(web)){
+        [self dismissViewControllerAnimated:YES completion:nil];return;
+    }
+    UIView *parent=web.superview;
+    self.originalParent=parent;
+    self.originalIndex=[parent.subviews indexOfObjectIdenticalTo:web];
+    self.originalFrame=web.frame;self.originalAutoresizing=web.autoresizingMask;
+    self.originalTranslates=web.translatesAutoresizingMaskIntoConstraints;
+    NSMutableArray *constraints=[NSMutableArray array];
+    // UIKit removes ancestor constraints when detaching a view. Keep only the
+    // active ones touching this subtree, then restore them to the same parent.
+    for(UIView *v=parent;v;v=v.superview){
+        for(NSLayoutConstraint *constraint in v.constraints){
+            if(constraint.active&&(ZWInsideView(constraint.firstItem,web)||ZWInsideView(constraint.secondItem,web)))
+                [constraints addObject:constraint];
+        }
+    }
+    self.originalConstraints=[constraints copy];
+    [NSLayoutConstraint deactivateConstraints:self.originalConstraints];
+    self.attached=YES;
+    [web removeFromSuperview];
+    web.translatesAutoresizingMaskIntoConstraints=YES;
+    web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:web atIndex:0];
+    web.frame=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
+    objc_setAssociatedObject(web,&ZWFullscreenKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self.view bringSubviewToFront:self.exitButton];
+    __weak typeof(self) weakSelf=self;
+    self.originTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(__unused NSTimer *timer){[weakSelf updateOrigin];}];
+}
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    if(self.attached&&self.web.superview==self.view)
+        self.web.frame=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
+}
+- (void)restoreWeb{
+    [self.originTimer invalidate];self.originTimer=nil;
+    if(!self.attached)return;
+    self.attached=NO;
+    WKWebView *web=self.web;
+    objc_setAssociatedObject(web,&ZWFullscreenKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIView *parent=self.originalParent;
+    // If the host already moved its web view, do not fight its lifecycle.
+    if(web.superview!=self.view)return;
+    [web removeFromSuperview];
+    web.translatesAutoresizingMaskIntoConstraints=self.originalTranslates;
+    web.autoresizingMask=self.originalAutoresizing;
+    web.frame=self.originalFrame;
+    if(parent){
+        [parent insertSubview:web atIndex:MIN(self.originalIndex,parent.subviews.count)];
+        NSMutableArray *valid=[NSMutableArray array];
+        for(NSLayoutConstraint *constraint in self.originalConstraints){
+            UIView *a=ZWConstraintView(constraint.firstItem),*b=ZWConstraintView(constraint.secondItem);
+            if(!a)continue;
+            if(!b){[valid addObject:constraint];continue;}
+            // Reactivate only constraints that still have a common ancestor.
+            for(UIView *v=a;v;v=v.superview){
+                if(b==v||[b isDescendantOfView:v]){[valid addObject:constraint];break;}
+            }
+        }
+        [NSLayoutConstraint activateConstraints:valid];
+        [parent setNeedsLayout];
+    }
+    self.originalConstraints=nil;
+}
+- (void)closeFullscreen{
+    [self restoreWeb];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+- (void)viewWillDisappear:(BOOL)animated{
+    [super viewWillDisappear:animated];
+    if(self.isBeingDismissed||self.presentingViewController.isBeingDismissed)[self restoreWeb];
+}
+- (void)dealloc{[_originTimer invalidate];}
+@end
 static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *detail, NSString *kind, BOOL on) {
     return @{@"id":identifier,@"title":title,@"detail":detail ?: @"",@"kind":kind,@"on":@(on)};
 }
@@ -418,6 +579,42 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     CheckPolicy(NO,^(NSString *status){if([status isEqualToString:@"updated"]){weakSelf.changed=YES;[weakSelf refresh];}});
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)toggleFullscreen{
+    WKWebView *web=self.webView;
+    if(objc_getAssociatedObject(web,&ZWFullscreenKey)){
+        UIViewController *p=self.navigationController.presentingViewController;
+        if(![p isKindOfClass:ZWFullscreen.class]){
+            [self showMessage:L(@"На весь экран",@"Fullscreen") message:L(@"Для выхода нажмите × на странице.",@"Tap × on the page to exit.")];return;
+        }
+        ZWFullscreen *full=(ZWFullscreen *)p;
+        [self dismissViewControllerAnimated:YES completion:^{[full closeFullscreen];}];return;
+    }
+    if(!ZWCanExpand(web)){
+        [self showMessage:L(@"На весь экран",@"Fullscreen") message:L(@"Это приложение или страница не поддерживает перенос веб-окна.",@"This app or page does not support moving the web view.")];return;
+    }
+    UIViewController *host=self.navigationController.presentingViewController;
+    if(!host||!host.view.window)return;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if(!ZWCanExpand(web)||!host.view.window||host.presentedViewController)return;
+        ZWFullscreen *full=[ZWFullscreen new];full.web=web;
+        full.modalPresentationStyle=UIModalPresentationOverFullScreen;
+        full.modalPresentationCapturesStatusBarAppearance=YES;
+        [host presentViewController:full animated:YES completion:nil];
+    }];
+}
+- (void)homeScreenHelp{
+    NSURL *url=ZWHomeURL(self.webView.URL);
+    if(!url){[self showMessage:L(@"Экран «Домой»",@"Home Screen") message:L(@"Адрес сайта недоступен.",@"Website address unavailable.")];return;}
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"На экран «Домой»",@"Add to Home Screen")
+        message:L(@"Скопируйте адрес, откройте его в Safari, затем «Поделиться» → «На экран Домой». На iOS 15 отдельное полноэкранное окно зависит от поддержки веб-приложения самим сайтом. Твик не переносится в Safari или ярлык автоматически.",
+                  @"Copy the address, open it in Safari, then Share → Add to Home Screen. On iOS 15 a standalone fullscreen window depends on website support. The tweak is not automatically transferred to Safari or the shortcut.")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:L(@"Скопировать адрес сайта",@"Copy site address") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
+        [UIPasteboard.generalPasteboard setItems:@[@{@"public.url":url}] options:@{UIPasteboardOptionLocalOnly:@YES,UIPasteboardOptionExpirationDate:[NSDate dateWithTimeIntervalSinceNow:600]}];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:L(@"Закрыть",@"Close") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
 - (void)refresh {
     NSMutableArray *r=[NSMutableArray array];
     NSInteger page=self.segments.selectedSegmentIndex;
@@ -438,6 +635,9 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     }else if(page==1){
         [r addObject:ZWRow(@"host",L(@"Текущий сайт",@"Current site"),self.host.length?self.host:L(@"Нет веб-страницы",@"No web page"),@"info",NO)];
         if(self.host.length){
+            BOOL expanded=objc_getAssociatedObject(self.webView,&ZWFullscreenKey)!=nil;
+            [r addObject:ZWRow(@"fullscreen",expanded?L(@"Выйти из полноэкранного режима",@"Exit fullscreen"):L(@"На весь экран",@"Fullscreen"),L(@"Текущая страница без панелей браузера",@"Current page without browser bars"),@"action",NO)];
+            [r addObject:ZWRow(@"homeScreen",L(@"На экран «Домой»",@"Add to Home Screen"),L(@"Ярлык сайта через Safari",@"Website shortcut through Safari"),@"action",NO)];
             [r addObject:ZWRow(@"site",L(@"Исправления сайта",@"Site compatibility"),L(@"Только текущий домен",@"Current exact host only"),@"switch",![Blocked() containsObject:self.host])];
             BOOL remote=[ActivePolicy()[@"disabledProfiles"] containsObject:self.host];
             [r addObject:ZWRow(@"profile",L(@"Профиль сайта",@"Site profile"),remote?L(@"Отключено правилами обновления",@"Disabled by patch policy"):L(@"Общие исправления не затрагиваются",@"Universal fixes remain unchanged"),remote?@"info":@"switch",!remote&&![DisabledProfiles() containsObject:self.host])];
@@ -613,6 +813,8 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
+    if([key isEqualToString:@"fullscreen"]){[self toggleFullscreen];return;}
+    if([key isEqualToString:@"homeScreen"]){[self homeScreenHelp];return;}
     if([key isEqualToString:@"httpStatus"]){[self httpStatus];return;}
     if([key isEqualToString:@"streams"]){[self streamCheck];return;}
     if([key isEqualToString:@"injection"]){[self injectionCheck];return;}
