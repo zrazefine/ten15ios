@@ -87,3 +87,7 @@ Google cards now clip protruding rectangular corners in their normal state and s
 ## 0.5.10
 
 Google appearance uses a single native rounded result panel rather than painting a second background and border around it. Native layout measurements are taken before applying card styles. Outer wrappers with a detected native panel are transparent and do not clip interactive content. Actual rendering on device is not yet verified. Other site profiles are unchanged.
+
+## 0.5.11
+
+Google special result modules (related questions and overview-like cards) receive the same corner treatment as ordinary results. Clip native panel and wrapper corners when no popup is visibly open. Ordinary expanded questions retain rounding, while actual opened menus are allowed overflow. Adds a synthetic WebKit screenshot pixel test and interaction checks; this is not a test of live Google on an iOS device. Other site profiles remain unchanged.
