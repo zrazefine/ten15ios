@@ -1,4 +1,4 @@
-name: Build ZrazeWebFix 0.5.15 beta
+name: Build ZrazeWebFix 0.5.16 beta
 on:
   workflow_dispatch:
   push:
@@ -60,7 +60,7 @@ jobs:
           shasum -a 256 output/ZrazeWebFix.dylib
       - uses: actions/upload-artifact@v4
         with:
-          name: ZrazeWebFix-0.5.15-beta
+          name: ZrazeWebFix-0.5.16-beta
           path: |
             ZrazeWebFix/output/ZrazeWebFix.dylib
             ZrazeWebFix/output/Popover-LICENSE.txt
@@ -74,5 +74,5 @@ jobs:
         run: |
           set -euo pipefail
           cd ZrazeWebFix/output
-          cp ZrazeWebFix.dylib ZrazeWebFix-0.5.15.dylib
-          gh release create zrazewebfix-0.5.15 ZrazeWebFix-0.5.15.dylib Popover-LICENSE.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "ZrazeWebFix 0.5.15 Beta" --notes "Experimental fullscreen for an existing WKWebView. Home Screen guidance via Safari. Compatibility scripts unchanged. Device testing pending."
+          cp ZrazeWebFix.dylib ZrazeWebFix-0.5.16.dylib
+          gh release create zrazewebfix-0.5.16 ZrazeWebFix-0.5.16.dylib Popover-LICENSE.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "ZrazeWebFix 0.5.16 Beta" --notes "Edge-to-edge WKWebView fullscreen and opt-in automatic fullscreen in Google. Experimental Google shortcut support; device testing pending."
