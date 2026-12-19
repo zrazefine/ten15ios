@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
@@ -15,13 +16,15 @@ static NSString *const AutoUpdatesKey = @"org.zrazefine.webfix.autoUpdates";
 static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
-static char GestureKey, ScriptKey, ModeHookKey;
+static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey;
+static NSString *const ZWVersion=@"0.5.0";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
     return [raw isKindOfClass:NSDictionary.class]?raw:@{};
 }
-static BOOL RecoveryActive(void){return [Recovery()[@"safe"] boolValue];}
+static NSInteger RecoveryNumber(id value){return [value isKindOfClass:NSNumber.class]?[value integerValue]:0;}
+static BOOL RecoveryActive(void){return RecoveryNumber(Recovery()[@"safe"])!=0;}
 static BOOL Enabled(void) {
     return !RecoveryActive()&&([Defaults() objectForKey:EnabledKey]==nil||[Defaults() boolForKey:EnabledKey]);
 }
@@ -35,33 +38,33 @@ static void PrepareRecovery(void){
     if(RecoveryInitialized)return;
     RecoveryInitialized=YES;
     NSDictionary *r=Recovery();
-    NSInteger failures=MAX(0,MIN(2,[r[@"failures"] integerValue]));
-    if([r[@"pending"] boolValue])failures=MIN(2,failures+1);
-    SaveRecovery(NO,failures,[r[@"safe"] boolValue]||failures>=2);
+    NSInteger failures=MAX(0,MIN(2,RecoveryNumber(r[@"failures"])));
+    if(RecoveryNumber(r[@"pending"]))failures=MIN(2,failures+1);
+    SaveRecovery(NO,failures,RecoveryNumber(r[@"safe"])||failures>=2);
 }
 static BOOL BeginInstallation(void){
     PrepareRecovery();
     if(!Enabled())return NO;
-    SaveRecovery(YES,[Recovery()[@"failures"] integerValue],NO);
+    SaveRecovery(YES,RecoveryNumber(Recovery()[@"failures"]),NO);
     return YES;
 }
 static void EndInstallation(BOOL success){
-    NSInteger failures=success?0:MIN(2,[Recovery()[@"failures"] integerValue]+1);
+    NSInteger failures=success?0:MIN(2,RecoveryNumber(Recovery()[@"failures"])+1);
     SaveRecovery(NO,failures,failures>=2);
 }
 static void ClearRecovery(void){SaveRecovery(NO,0,NO);}
-static NSArray<NSString *> *Blocked(void) {
-    id a = [Defaults() objectForKey:BlockedKey];
-    return [a isKindOfClass:NSArray.class] ? a : @[];
+static NSArray<NSString *> *StringList(id raw) {
+    if(![raw isKindOfClass:NSArray.class])return @[];
+    NSMutableOrderedSet *result=[NSMutableOrderedSet orderedSet];
+    for(id item in raw){
+        if(result.count>=512)break;
+        if([item isKindOfClass:NSString.class]&&[item length]>0&&[item length]<=253)[result addObject:item];
+    }
+    return result.array;
 }
-static NSArray<NSString *> *DisabledProfiles(void) {
-    id a=[Defaults() objectForKey:DisabledProfilesKey];
-    return [a isKindOfClass:NSArray.class] ? a : @[];
-}
-static NSArray<NSString *> *DisabledGroups(void) {
-    id a=[Defaults() objectForKey:DisabledGroupsKey];
-    return [a isKindOfClass:NSArray.class] ? a : @[];
-}
+static NSArray<NSString *> *Blocked(void){return StringList([Defaults() objectForKey:BlockedKey]);}
+static NSArray<NSString *> *DisabledProfiles(void){return StringList([Defaults() objectForKey:DisabledProfilesKey]);}
+static NSArray<NSString *> *DisabledGroups(void){return StringList([Defaults() objectForKey:DisabledGroupsKey]);}
 static NSDictionary<NSString *,NSString *> *SiteModes(void) {
     id raw=[Defaults() objectForKey:SiteModesKey];
     return [raw isKindOfClass:NSDictionary.class]?raw:@{};
@@ -272,7 +275,7 @@ static void CheckPolicy(BOOL manual,void (^done)(NSString *)){
     delegate.finish=^(NSString *status){PolicyChecking=NO;if(done)done(status);};
     NSURLSession *session=[NSURLSession sessionWithConfiguration:c delegate:delegate delegateQueue:NSOperationQueue.mainQueue];
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:PolicyURL]];
-    request.HTTPMethod=@"GET";[request setValue:@"ZrazeWebFix/0.3" forHTTPHeaderField:@"User-Agent"];
+    request.HTTPMethod=@"GET";[request setValue:[@"ZrazeWebFix/" stringByAppendingString:ZWVersion] forHTTPHeaderField:@"User-Agent"];
     [[session dataTaskWithRequest:request] resume];
 }
 static NSString *ScriptSource(void) {
@@ -300,9 +303,9 @@ static UIViewController *Presenter(UIView *view) {
 static void SetMember(NSString *key, NSString *value, BOOL member) {
     if (!value.length) return;
     id raw=[Defaults() objectForKey:key];
-    NSMutableArray *values=[raw isKindOfClass:NSArray.class]?[raw mutableCopy]:[NSMutableArray array];
+    NSMutableArray *values=[StringList(raw) mutableCopy];
     [values removeObject:value];
-    if (member) [values addObject:value];
+    if (member && values.count<512 && value.length<=253) [values addObject:value];
     [Defaults() setObject:values forKey:key];
 }
 static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *detail, NSString *kind, BOOL on) {
@@ -401,7 +404,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"recoveryStatus",L(@"Состояние защиты",@"Recovery status"),RecoveryActive()?L(@"Активна",@"Active"):L(@"Обычный режим",@"Normal mode"),@"info",NO)];
         [r addObject:ZWRow(@"device",L(@"Устройство",@"Device"),[NSString stringWithFormat:@"%@ · iOS %@",UIDevice.currentDevice.model,UIDevice.currentDevice.systemVersion],@"info",NO)];
     }else{
-        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),@"0.4 · Experimental",@"info",NO)];
+        [r addObject:ZWRow(@"version",L(@"Версия",@"Version"),[NSString stringWithFormat:@"%@ · Beta",ZWVersion],@"info",NO)];
         [r addObject:ZWRow(@"app",L(@"Приложение",@"Application"),NSBundle.mainBundle.bundleIdentifier ?: @"—",@"info",NO)];
         NSString *lang=[Defaults() stringForKey:LanguageKey] ?: @"auto";
         [r addObject:ZWRow(@"language",L(@"Язык",@"Language"),[lang isEqualToString:@"ru"]?@"Русский":[lang isEqualToString:@"en"]?@"English":L(@"Автоматически",@"Automatic"),@"action",NO)];
@@ -621,6 +624,9 @@ static void Setup(WKWebView *view) {
         __weak WKWebView *weakView=view;
         dispatch_async(dispatch_get_main_queue(),^{Setup(weakView);});return;
     }
+    if(objc_getAssociatedObject(view,&SetupBusyKey))return;
+    objc_setAssociatedObject(view,&SetupBusyKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
     PrepareRecovery();
     // Keep recovery settings accessible even when all web patches are disabled.
     if (!objc_getAssociatedObject(view,&GestureKey)) {
@@ -652,13 +658,21 @@ static void Setup(WKWebView *view) {
         EndInstallation(success);
     }
     if(Enabled())InstallModeHook(view.navigationDelegate);
+    } @finally {
+        objc_setAssociatedObject(view,&SetupBusyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
 }
 @interface WKWebView (ZWCompat)
 - (instancetype)zw_initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration __attribute__((objc_method_family(init)));
 - (instancetype)zw_initWithCoder:(NSCoder *)coder __attribute__((objc_method_family(init)));
 - (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate;
+- (void)zw_didMoveToWindow;
 @end
 @implementation WKWebView (ZWCompat)
+- (void)zw_didMoveToWindow {
+    [self zw_didMoveToWindow];
+    if(self.window&&!objc_getAssociatedObject(self,&GestureKey))Setup(self);
+}
 - (void)zw_setNavigationDelegate:(id<WKNavigationDelegate>)delegate {
     if(NSThread.isMainThread&&objc_getAssociatedObject(self,&GestureKey))InstallModeHook(delegate);
     [self zw_setNavigationDelegate:delegate];
@@ -685,5 +699,6 @@ __attribute__((constructor)) static void ZWStart(void) {
         Swap(@selector(initWithFrame:configuration:),@selector(zw_initWithFrame:configuration:));
         Swap(@selector(initWithCoder:),@selector(zw_initWithCoder:));
         Swap(@selector(setNavigationDelegate:),@selector(zw_setNavigationDelegate:));
+        Swap(@selector(didMoveToWindow),@selector(zw_didMoveToWindow));
     }
 }
