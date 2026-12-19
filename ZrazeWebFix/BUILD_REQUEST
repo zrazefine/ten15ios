@@ -24,3 +24,5 @@ Build 0.5.8: unified Google card surfaces and spacing.
 Build 0.5.9: corner clipping and duplicate edge correction.
 
 Build 0.5.10: single native Google card surfaces.
+
+Build 0.5.11: special Google modules, rounded edges and WebKit rendering checks.
