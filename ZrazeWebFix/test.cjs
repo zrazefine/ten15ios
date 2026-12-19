@@ -257,3 +257,43 @@ assert.ok(lateGoogle.window.__ZrazeWebFixLocalReportV1().patches.includes('Googl
 assert.equal(googleAppearanceFixture('auth.openai.com','/login').window.__ZrazeWebFixStateV2,undefined);
 assert.equal(googleAppearanceFixture('chatgpt.com','/auth/login').window.__ZrazeWebFixStateV2,undefined);
 console.log('Google cosmetic and authentication exclusion fixtures passed.');
+
+
+// Native-backed ChatGPT streams; no network or authentication fixtures.
+function chatStreamsFixture(host='chatgpt.com',pathname='/',groups=[]){
+  class LegacyStream extends ReadableStream {}
+  Object.defineProperty(LegacyStream.prototype,'values',{value:undefined,configurable:true});
+  Object.defineProperty(LegacyStream.prototype,Symbol.asyncIterator,{value:undefined,configurable:true});
+  const window={};
+  const ctx=vm.createContext({URL:class extends URL {},console,window,ReadableStream:LegacyStream,
+    TransformStream,TextDecoder,TextEncoder,location:{protocol:'https:',hostname:host,pathname},
+    ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,diagnostics:false}});
+  vm.runInContext(script,ctx);
+  return {window,LegacyStream};
+}
+(async()=>{
+  const {window,LegacyStream}=chatStreamsFixture();
+  assert.equal(typeof window.TextDecoderStream,'function');
+  assert.equal(typeof window.TextEncoderStream,'function');
+  const bytes=new TextEncoder().encode('A😀Б');
+  const input=new ReadableStream({start(c){c.enqueue(bytes.slice(0,3));c.enqueue(bytes.slice(3));c.close();}});
+  const output=input.pipeThrough(new window.TextDecoderStream());
+  let decoded='';for await(const chunk of output)decoded+=chunk;
+  assert.equal(decoded,'A😀Б');
+  const strings=new ReadableStream({start(c){c.enqueue('A\uD83D');c.enqueue('\uDE00Б');c.close();}});
+  let encoded='';const decoder=new TextDecoder();
+  for await(const chunk of strings.pipeThrough(new window.TextEncoderStream()))encoded+=decoder.decode(chunk,{stream:true});
+  assert.equal(encoded+decoder.decode(),'A😀Б');
+  const source=new LegacyStream({start(c){c.enqueue(1);c.enqueue(2);c.close();}});
+  const values=[];for await(const value of source)values.push(value);
+  assert.deepEqual(values,[1,2]);assert.equal(source.locked,false);
+  let cancelled=false;
+  const early=new LegacyStream({start(c){c.enqueue(1);},cancel(){cancelled=true;}});
+  for await(const value of early){assert.equal(value,1);break;}
+  assert.equal(cancelled,true);assert.equal(early.locked,false);
+  assert.equal(chatStreamsFixture('auth.openai.com','/login').window.TextDecoderStream,undefined);
+  assert.equal(chatStreamsFixture('chatgpt.com','/auth/login').window.TextDecoderStream,undefined);
+  assert.equal(chatStreamsFixture('example.org').window.TextDecoderStream,undefined);
+  assert.equal(chatStreamsFixture('chatgpt.com','/',['webapi']).window.TextDecoderStream,undefined);
+  console.log('ChatGPT local stream compatibility fixtures passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});
