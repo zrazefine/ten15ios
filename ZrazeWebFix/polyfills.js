@@ -6,6 +6,9 @@
   var host = location.hostname.toLowerCase();
   if (typeof ZW_CONFIG!=='object' || !ZW_CONFIG || !ZW_CONFIG.enabled ||
       !Array.isArray(ZW_CONFIG.blocked) || ZW_CONFIG.blocked.indexOf(host)>=0) return;
+  // Keep the official login flow untouched. Never alter geographic checks.
+  if(host==='auth.openai.com'||host==='auth0.openai.com'||host==='accounts.google.com'||
+     ((host==='chatgpt.com'||host==='chat.openai.com')&&/^\/auth(?:\/|$)/.test(location.pathname||'')))return;
   // Protect against repeated execution within one document, including a shared
   // content controller. No extra storage or persistent identifier.
   if(typeof window!=='undefined' && typeof Symbol==='function' && typeof Symbol.for==='function'){
@@ -476,6 +479,34 @@
       }
     }
   }
+  // Cosmetic refresh of classic Google web search, not the native Google app.
+  // Leave search queries, ranking, links, consent, labels, and controls intact.
+  if(profile==='Google'&&groupEnabled('profiles')&&groupEnabled('css')&&
+     disabledProfiles.indexOf(host)<0&&location.protocol==='https:'&&
+     location.pathname==='/search'&&typeof document!=='undefined'&&
+     typeof document.createElement==='function'&&
+     profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
+    var styleId='zw-google-search-style-v1';
+    var googleStyle=function(){
+      try{
+        if(!document.head||!document.querySelector||!document.getElementById||
+           document.getElementById(styleId)||!document.querySelector('#rso, #main .Gx5Zad'))return;
+        var style=document.createElement('style');style.id=styleId;
+        style.textContent=[
+          '#rso .g, #main .Gx5Zad {border-radius:12px!important;margin-block:8px 14px!important;padding:12px 14px!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;}',
+          '#rso .g h3, #main .Gx5Zad .vvjwJb {font-size:20px!important;line-height:1.35!important;font-weight:500!important;}',
+          '#rso .g .VwiC3b, #main .Gx5Zad .BNeawe {line-height:1.5!important;overflow-wrap:break-word;}',
+          '#rso .g a:focus-visible, #main .Gx5Zad a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
+          '@media(min-width:768px){#rso .g,#main .Gx5Zad{max-width:780px;}}',
+          '@media(max-width:480px){#rso .g,#main .Gx5Zad{padding:10px 12px!important;}}'
+        ].join('\n');
+        document.head.appendChild(style);applied.push('Google.searchAppearance');
+      }catch(_){}
+    };
+    googleStyle();
+    if(document.readyState==='loading'&&typeof document.addEventListener==='function')
+      document.addEventListener('DOMContentLoaded',googleStyle,{once:true});
+  }
   // Optional GitHub UI bundle is embedded at build time, never fetched by a page.
   if(profile==='GitHub'&&groupEnabled('profiles')&&disabledProfiles.indexOf(host)<0&&
      typeof HTMLElement!=='undefined'&&typeof HTMLElement.prototype.showPopover!=='function'&&
@@ -491,14 +522,14 @@
     var counters={script:0,resource:0,rejection:0};
     var reportKey='__ZrazeWebFixLocalReportV1';
     if(!(reportKey in window)){
-      var patches=applied.slice(0,128);
+      
       var profileActive=!!profile && groupEnabled('profiles') && disabledProfiles.indexOf(host)<0;
       var increment=function(key){counters[key]=Math.min(9999,counters[key]+1);};
       try{
         O.defineProperty(window,reportKey,{
           configurable:false,enumerable:false,writable:false,
           value:function(){
-            return {version:1,profile:profileActive?profile:null,patches:patches.slice(),
+            return {version:1,profile:profileActive?profile:null,patches:applied.slice(0,128),
               errors:{script:counters.script,resource:counters.resource,rejection:counters.rejection}};
           }
         });
