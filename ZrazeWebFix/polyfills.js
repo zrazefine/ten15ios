@@ -573,11 +573,44 @@
     googleStyle();
     if(document.readyState==='loading'&&typeof document.addEventListener==='function')
       document.addEventListener('DOMContentLoaded',googleStyle,{once:true});
-    // Count matched containers on demand; never retain page content.
+    // On-demand structural diagnostics only. Fixed selectors, counts and
+    // allowlisted tag categories; no text, hrefs, arbitrary attributes or HTML.
+    function googleCount(css){
+      try{return Math.min(999,document.querySelectorAll(css).length);}catch(_){return 0;}
+    }
+    function googleStructure(){
+      var headings=[];
+      try{headings=document.querySelectorAll('h2,h3,[role="heading"]');}catch(_){}
+      var tags=['A','DIV','SPAN','SECTION','ARTICLE','LI','MAIN','TD'];
+      var parentCounts={},grandCounts={},linked=0;
+      function countTag(counts,node){
+        if(!node)return;
+        var tag=tags.indexOf(node.tagName)>=0?node.tagName:'OTHER';
+        counts[tag]=(counts[tag]||0)+1;
+      }
+      for(var i=0;i<Math.min(200,headings.length);i++){
+        var h=headings[i],p=h.parentElement;
+        countTag(parentCounts,p);countTag(grandCounts,p&&p.parentElement);
+        try{if((h.closest&&h.closest('a'))||(h.querySelector&&h.querySelector('a')))linked++;}catch(_){}
+      }
+      var kind='other';
+      try{
+        if(document.contentType==='text/html'||document.contentType==='application/xhtml+xml')kind='html';
+        else if(document.contentType==='text/plain')kind='text';
+      }catch(_){}
+      return {
+        installed:!!document.getElementById(styleId),matches:googleCount(selector),
+        kind:kind,ready:document.readyState==='complete'?'complete':document.readyState==='interactive'?'interactive':'loading',
+        body:!!document.body,styleSheet:!!(document.getElementById(styleId)&&document.getElementById(styleId).sheet),
+        rso:googleCount('#rso'),search:googleCount('#search'),main:googleCount('#main'),
+        semanticMain:googleCount('main,[role="main"]'),h2:googleCount('h2'),h3:googleCount('h3'),
+        roles:googleCount('[role="heading"]'),links:googleCount('a[href]'),
+        classic:googleCount('.Gx5Zad,.ZINbbc,.egMi0'),modern:googleCount('.g,.MjjYud'),
+        frames:googleCount('iframe'),linked:linked,parents:parentCounts,grandparents:grandCounts
+      };
+    }
     try{O.defineProperty(window,'__ZWGoogleAppearanceV2',{
-      value:function(){
-        return {installed:!!document.getElementById(styleId),matches:typeof document.querySelectorAll==='function'?Math.min(999,document.querySelectorAll(selector).length):0};
-      },enumerable:false,configurable:false,writable:false
+      value:googleStructure,enumerable:false,configurable:false,writable:false
     });}catch(_){}
   }
   // Optional GitHub UI bundle is embedded at build time, never fetched by a page.
