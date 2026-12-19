@@ -224,3 +224,36 @@ assert.equal(uiFixture('github.com',['profiles']).loads,0);
 assert.equal(uiFixture('github.com',[],['github.com']).loads,0);
 assert.equal(uiFixture('github.com',['webapi']).r("typeof Element.prototype.checkVisibility"),'undefined');
 console.log('Visibility and scoped UI integration fixtures passed.');
+
+
+// Google cosmetic profile: no modifications to login or unrelated pages.
+function googleAppearanceFixture(host,path='/search',groups=[],profiles=[],late=false){
+  const nodes=[],listeners={};
+  let ready=!late;
+  const document={head:{appendChild(n){nodes.push(n);}},readyState:late?'loading':'complete',
+    querySelector(){return ready?{}:null;},getElementById(id){return nodes.find(n=>n.id===id);},
+    createElement(tag){return {tag,style:{}};},addEventListener(n,fn){listeners[n]=fn;}};
+  const window={};
+  const ctx=vm.createContext({URL:class extends URL {},console,window,document,
+    location:{protocol:'https:',hostname:host,pathname:path},
+    ZW_CONFIG:{enabled:true,blocked:[],disabledGroups:groups,disabledProfiles:profiles,diagnostics:true}});
+  vm.runInContext(script,ctx);
+  return {nodes,window,ready(){ready=true;if(listeners.DOMContentLoaded)listeners.DOMContentLoaded();}};
+}
+const googleLook=googleAppearanceFixture('www.google.com');
+assert.equal(googleLook.nodes.length,1);
+assert.ok(googleLook.nodes[0].textContent.includes('#rso .g'));
+assert.ok(!googleLook.nodes[0].textContent.includes('display:none'));
+assert.equal(googleAppearanceFixture('accounts.google.com').nodes.length,0);
+assert.equal(googleAppearanceFixture('www.google.com','/').nodes.length,0);
+assert.equal(googleAppearanceFixture('example.org').nodes.length,0);
+assert.equal(googleAppearanceFixture('www.google.com','/search',['css']).nodes.length,0);
+assert.equal(googleAppearanceFixture('www.google.com','/search',[],['www.google.com']).nodes.length,0);
+const lateGoogle=googleAppearanceFixture('google.ru','/search',[],[],true);
+assert.equal(lateGoogle.nodes.length,0);
+lateGoogle.ready();lateGoogle.ready();
+assert.equal(lateGoogle.nodes.length,1);
+assert.ok(lateGoogle.window.__ZrazeWebFixLocalReportV1().patches.includes('Google.searchAppearance'));
+assert.equal(googleAppearanceFixture('auth.openai.com','/login').window.__ZrazeWebFixStateV2,undefined);
+assert.equal(googleAppearanceFixture('chatgpt.com','/auth/login').window.__ZrazeWebFixStateV2,undefined);
+console.log('Google cosmetic and authentication exclusion fixtures passed.');
