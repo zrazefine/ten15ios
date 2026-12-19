@@ -71,3 +71,7 @@ Rebase core compatibility on 0.5.2, retain login exclusions, make ChatGPT stream
 ## 0.5.6
 
 Adds Google search structure diagnostics to identify unsupported legacy markup: bounded counts of fixed selectors, linked headings, frame count, parent/grandparent tag categories, document and stylesheet status. No page text, search queries, URLs or arbitrary attributes are collected. Existing site compatibility and styling rules are unchanged. The report is local and is opened manually in the Tests tab.
+
+## 0.5.7
+
+Minimal card appearance based on concept 1, using modern Google .MjjYud and .g wrappers in #rso, #main and #search. Styles existing linked heading containers only, avoids nested card duplication, handles dynamically inserted results, preserves original colors, content, ordering, links and advertising labels. The diagnostic now shows styled blocks / candidate blocks. GitHub and ChatGPT helpers unchanged. Native browser chrome cannot be restyled through this feature; device appearance is unverified.
