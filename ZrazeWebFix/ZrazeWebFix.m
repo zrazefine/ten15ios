@@ -84,7 +84,7 @@ static void ApplySiteMode(WKWebView *view,WKNavigationAction *action,WKNavigatio
 // its original decision, authentication handlers, and all other callbacks.
 typedef void (*ZWPolicyIMP)(id,SEL,WKWebView *,WKNavigationAction *,WKWebpagePreferences *,void (^)(WKNavigationActionPolicy,WKWebpagePreferences *));
 static void InstallModeHook(id delegate) {
-    if(!delegate)return;
+    if(!delegate||!SiteModes().count)return;
     Class cls=object_getClass(delegate);
     SEL sel=@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:);
     @synchronized(WKWebView.class){
@@ -225,7 +225,9 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
             if(ModeHostAllowed(self.host)){
                 NSString *mode=SiteMode(self.host);
                 NSString *name=[mode isEqualToString:@"desktop"]?L(@"Настольная",@"Desktop"):[mode isEqualToString:@"mobile"]?L(@"Мобильная",@"Mobile"):L(@"Как в приложении",@"App default");
-                [r addObject:ZWRow(@"contentMode",L(@"Версия сайта",@"Website mode"),name,@"action",NO)];
+                BOOL supported=[self.webView.navigationDelegate respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)];
+                if(!supported)name=L(@"Не поддерживается приложением",@"Not supported by host app");
+                [r addObject:ZWRow(@"contentMode",L(@"Версия сайта",@"Website mode"),name,supported?@"action":@"info",NO)];
             }
             [r addObject:ZWRow(@"resetSite",L(@"Сбросить текущий сайт",@"Reset current site"),@"",@"action",NO)];
         }
@@ -337,11 +339,12 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     if([key isEqualToString:@"test"]){[self test];return;}
     if([key isEqualToString:@"report"]){[self report];return;}
     if([key isEqualToString:@"contentMode"]){
+        if(![self.webView.navigationDelegate respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)])return;
         UIAlertController *a=[UIAlertController alertControllerWithTitle:L(@"Версия сайта",@"Website mode") message:L(@"Режим WebKit для обычных страниц текущего домена. Работает только в приложениях с совместимым обработчиком навигации. Версия iOS не подменяется.",@"WebKit content mode for ordinary pages on this host. Requires a compatible app navigation delegate. Does not spoof the iOS version.") preferredStyle:UIAlertControllerStyleAlert];
         for(NSArray *pair in @[@[@"auto",L(@"Как в приложении",@"App default")],@[@"desktop",L(@"Настольная",@"Desktop")],@[@"mobile",L(@"Мобильная",@"Mobile")]]){
             [a addAction:[UIAlertAction actionWithTitle:pair[1] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){
                 SetSiteMode(self.host,pair[0]);InstallModeHook(self.webView.navigationDelegate);
-                [self refresh];
+                self.changed=YES;[self refresh];
             }]];
         }
         [a addAction:[UIAlertAction actionWithTitle:L(@"Отмена",@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
