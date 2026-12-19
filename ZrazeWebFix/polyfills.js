@@ -16,6 +16,14 @@
     }catch(_){return;}
   }
   var applied = [];
+  var completed=false;
+  // A read-only installation indicator, independent of optional error logging.
+  if(typeof window!=='undefined'){
+    try{Object.defineProperty(window,'__ZrazeWebFixStateV2',{
+      configurable:false,enumerable:false,writable:false,
+      value:function(){return {complete:completed,count:applied.length};}
+    });}catch(_){}
+  }
   var disabledGroups=Array.isArray(ZW_CONFIG.disabledGroups)?ZW_CONFIG.disabledGroups:[];
   var activeGroup='javascript';
   function groupEnabled(name){return disabledGroups.indexOf(name)<0;}
@@ -225,6 +233,51 @@
     if(n<=b.n){for(var v of setKeys.call(a))if(b.h.call(b.o,v))return false;return true;}
     return eachKey(b,function(v){return !setHas.call(a,v);});
   });
+  // Async collection helpers: await each entry in order, close iterators on errors.
+  install(A,'fromAsync',async function(items,mapFn,thisArg){
+    if(items==null)throw new TypeError('Expected iterable or array-like');
+    var mapping=mapFn!==undefined;
+    if(mapping&&typeof mapFn!=='function')throw new TypeError('Expected mapper');
+    var C=this,constructible=false;
+    try{Reflect.construct(function(){},[],C);constructible=true;}catch(_){}
+    var source=O(items),method=source[Symbol.asyncIterator];
+    if(method==null)method=source[Symbol.iterator];
+    var result,i=0;
+    function put(value){O.defineProperty(result,i++,{value:value,writable:true,enumerable:true,configurable:true});}
+    if(method!=null){
+      if(typeof method!=='function')throw new TypeError('Invalid iterator');
+      result=constructible?new C():[];
+      var iteratorSource={};iteratorSource[Symbol.asyncIterator]=source[Symbol.asyncIterator]!=null?
+        function(){return method.call(source);}:undefined;
+      if(iteratorSource[Symbol.asyncIterator]===undefined)iteratorSource[Symbol.iterator]=function(){return method.call(source);};
+      for await(var value of iteratorSource){
+        if(i>=9007199254740991)throw new TypeError('Too many entries');
+        put(mapping?await mapFn.call(thisArg,value,i):value);
+      }
+    }else{
+      var n=length(source.length);
+      result=constructible?new C(n):new A(n);
+      for(;i<n;){var value=await source[i];put(mapping?await mapFn.call(thisArg,value,i):value);}
+    }
+    result.length=i;return result;
+  });
+  install(RegExp,'escape',function(value){
+    if(typeof value!=='string')throw new TypeError('Expected string');
+    var out='';
+    function hex(n,width){return n.toString(16).padStart(width,'0');}
+    for(var i=0;i<value.length;i++){
+      var ch=value.charAt(i),n=value.charCodeAt(i);
+      if(i===0&&/[A-Za-z0-9]/.test(ch)){out+='\\x'+hex(n,2);continue;}
+      if('^$\\.*+?()[]{}|/'.indexOf(ch)>=0){out+='\\'+ch;continue;}
+      if(ch==='\n'||ch==='\r'||ch==='\t'||ch==='\f'||ch==='\v'){out+='\\'+({'\n':'n','\r':'r','\t':'t','\f':'f','\v':'v'})[ch];continue;}
+      if(ch===' '||",-=<>#&!%:;@~'\"".indexOf(ch)>=0||n===96){out+='\\x'+hex(n,2);continue;}
+      if(/\s/.test(ch)){out+='\\u'+hex(n,4);continue;}
+      if(n>=0xD800&&n<=0xDBFF&&i+1<value.length&&value.charCodeAt(i+1)>=0xDC00&&value.charCodeAt(i+1)<=0xDFFF){out+=ch+value.charAt(++i);continue;}
+      if(n>=0xD800&&n<=0xDFFF){out+='\\u'+hex(n,4);continue;}
+      out+=ch;
+    }
+    return out;
+  });
   // Web APIs: delegate to existing native operations, preserving native security checks.
   activeGroup='webapi';
   function getter(target,name,fn) {
@@ -259,6 +312,38 @@
     // Without native abort reasons do not claim exact compatibility.
     if(abortedDescriptor && reasonDescriptor && abortedDescriptor.get && reasonDescriptor.get){
       var readAborted=abortedDescriptor.get,readReason=reasonDescriptor.get;
+      if(typeof AbortController!=='undefined'&&typeof AbortController.prototype.abort==='function'){
+        install(AbortSignal,'any',function(signals){
+          var list=A.from(signals);
+          // Validate actual native signals before registering any listeners.
+          for(var j=0;j<list.length;j++)readAborted.call(list[j]);
+          var controller=new AbortController(),registered=[];
+          function cleanup(){for(var j=0;j<registered.length;j++)registered[j].signal.removeEventListener('abort',registered[j].fn);registered=[];}
+          for(var j=0;j<list.length;j++){
+            if(readAborted.call(list[j])){controller.abort(readReason.call(list[j]));return controller.signal;}
+          }
+          for(var j=0;j<list.length;j++){
+            (function(signal){
+              var fn=function(){cleanup();controller.abort(readReason.call(signal));};
+              registered.push({signal:signal,fn:fn});signal.addEventListener('abort',fn,{once:true});
+            })(list[j]);
+          }
+          return controller.signal;
+        });
+        if(typeof DOMException==='function'&&typeof setTimeout==='function'){
+          install(AbortSignal,'timeout',function(milliseconds){
+            var n=+milliseconds;
+            if(!isFinite(n)||n<0||n>9007199254740991)throw new TypeError('Invalid timeout');
+            n=M.floor(n);
+            var controller=new AbortController(),remaining=n;
+            function schedule(){
+              var delay=M.min(remaining,2147483647);
+              setTimeout(function(){remaining-=delay;if(remaining>0)schedule();else controller.abort(new DOMException('The operation timed out.','TimeoutError'));},delay);
+            }
+            schedule();return controller.signal;
+          });
+        }
+      }
       install(AbortSignal.prototype,'throwIfAborted',function(){
         if(readAborted.call(this))throw readReason.call(this);
       });
@@ -372,7 +457,8 @@
       }
     }
   }
-  if(ZW_CONFIG.diagnostics && profile)console.info('[ZrazeWebFix] Profile: '+profile+(!groupEnabled('profiles')||disabledProfiles.indexOf(host)>=0?' (disabled)':''));
+  completed=true;
+  if(ZW_CONFIG.diagnostics && profile && typeof console!=='undefined' && typeof console.info==='function')console.info('[ZrazeWebFix] Profile: '+profile+(!groupEnabled('profiles')||disabledProfiles.indexOf(host)>=0?' (disabled)':''));
   // Opt-in diagnostics. No URLs, error messages, stack traces, DOM text,
   // user input, or network activity is recorded or transmitted.
   if(ZW_CONFIG.diagnostics && typeof window!=='undefined'){
