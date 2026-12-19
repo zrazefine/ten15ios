@@ -1,4 +1,4 @@
-# ZrazeWebFix 0.5.14 Beta
+# ZrazeWebFix 0.5.15 Beta
 
 Experimental compatibility library for iOS 15+ WKWebView-based apps. The source is independent of the existing ten15ios project. It injects a local document-start JavaScript script into the main HTTP(S) frame, adding selected missing APIs only when absent. It does not replace WebKit.
 
@@ -71,3 +71,7 @@ Rebase core compatibility on 0.5.2, retain login exclusions, and keep ChatGPT st
 ## 0.5.14
 
 Removes experimental search page styling, its settings, diagnostics and rendering fixtures entirely. All other compatibility helpers, site profiles, and authentication exclusions remain unchanged. Actual device behavior should be checked after replacing the library and restarting the host app.
+
+## 0.5.15
+
+Adds an experimental fullscreen action for the currently visible HTTP(S) WKWebView, preserving the existing view, data store, history and navigation delegate. A small exit control shows the current origin; the original parent and compatible constraints are restored when exiting. Unsupported host layouts are rejected. The Home Screen action copies only the site origin locally, without query, fragment or private path, and explains Safari's supported shortcut flow. On iOS 15, standalone launch requires website support and does not automatically inherit this tweak. Existing JavaScript compatibility is unchanged. Device acceptance: enter and exit, rotate, follow links, open and close host dialogs, verify session and back history, and test restoration on iPhone and iPad. No device test is claimed.
