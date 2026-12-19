@@ -2,3 +2,5 @@ ZrazeWebFix 0.5.0 Beta
 User-authorized build request.
 
 Retry after CoreGraphics linker fix.
+
+Retry after lipo verification syntax fix.
