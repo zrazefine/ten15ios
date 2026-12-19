@@ -17,7 +17,7 @@ static NSString *const LastCheckKey = @"org.zrazefine.webfix.lastPolicyCheck";
 static NSString *const RecoveryKey = @"org.zrazefine.webfix.recovery";
 static NSString *const LanguageKey = @"org.zrazefine.webfix.language";
 static char GestureKey, ScriptKey, ModeHookKey, SetupBusyKey, ResponseHookKey, ResponseStatusKey;
-static NSString *const ZWVersion=@"0.5.3";
+static NSString *const ZWVersion=@"0.5.4";
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static NSDictionary *Recovery(void) {
     id raw=[Defaults() objectForKey:RecoveryKey];
@@ -450,6 +450,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [r addObject:ZWRow(@"excluded",L(@"Исключённые сайты",@"Excluded sites"),[NSString stringWithFormat:@"%lu",(unsigned long)Blocked().count],@"action",NO)];
     }else if(page==2){
         [r addObject:ZWRow(@"httpStatus",L(@"HTTP-ответ",@"HTTP response"),L(@"Последний доступный ответ главной страницы",@"Last observed main-page response"),@"action",NO)];
+        [r addObject:ZWRow(@"streams",L(@"Проверка потоков ChatGPT",@"ChatGPT stream test"),L(@"Локальная проверка без сетевых запросов",@"Local test without network requests"),@"action",NO)];
         [r addObject:ZWRow(@"injection",L(@"Проверка внедрения",@"Injection check"),L(@"Проверка исполнения скрипта в странице",@"Check script execution in the page"),@"action",NO)];
         [r addObject:ZWRow(@"test",L(@"Проверка возможностей",@"Capability test"),L(@"Доступные функции текущей страницы",@"Available features on this page"),@"action",NO)];
         [r addObject:ZWRow(@"report",L(@"Применённые исправления",@"Applied patches"),L(@"Локальный отчёт текущей страницы",@"Local report for the current page"),@"action",NO)];
@@ -571,6 +572,16 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
         [weakSelf showMessage:L(@"HTTP-ответ",@"HTTP response") message:message];
     }];
 }
+- (void)streamCheck {
+    WKWebView *view=self.webView;
+    if(!view){[self showMessage:L(@"Потоки",@"Streams") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
+    NSString *js=@"var checks=[];function add(n,v){checks.push((v?'✓ ':'— ')+n);}add('ReadableStream',typeof ReadableStream==='function');add('TransformStream',typeof TransformStream==='function');add('TextEncoderStream',typeof TextEncoderStream==='function');add('TextDecoderStream',typeof TextDecoderStream==='function');add('Stream iterator',typeof ReadableStream==='function'&&typeof ReadableStream.prototype[Symbol.asyncIterator]==='function');try{var s=new ReadableStream({start:function(c){c.enqueue(new Uint8Array([0x41,0xF0,0x9F]));c.enqueue(new Uint8Array([0x98,0x80]));c.close();}});var r=s.pipeThrough(new TextDecoderStream()).getReader(),out='';while(true){var p=await r.read();if(p.done)break;out+=p.value;}add('UTF-8 stream',out==='A\\uD83D\\uDE00');}catch(e){add('UTF-8 stream',false);}return checks.join('\\n');";
+    __weak typeof(self) weakSelf=self;
+    [view callAsyncJavaScript:js arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result,NSError *error){
+        NSString *message=(!error&&[result isKindOfClass:NSString.class])?result:L(@"Локальная проверка не выполнена.",@"Local test did not complete.");
+        [weakSelf showMessage:L(@"Потоки",@"Streams") message:message];
+    }];
+}
 - (void)injectionCheck {
     WKWebView *view=self.webView;
     if(!view){[self showMessage:L(@"Внедрение",@"Injection") message:L(@"Страница недоступна.",@"Page unavailable.")];return;}
@@ -599,6 +610,7 @@ static NSDictionary *ZWRow(NSString *identifier, NSString *title, NSString *deta
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *key=self.rows[indexPath.row][@"id"];
     if([key isEqualToString:@"httpStatus"]){[self httpStatus];return;}
+    if([key isEqualToString:@"streams"]){[self streamCheck];return;}
     if([key isEqualToString:@"injection"]){[self injectionCheck];return;}
     if([key isEqualToString:@"test"]){[self test];return;}
     if([key isEqualToString:@"recover"]){
