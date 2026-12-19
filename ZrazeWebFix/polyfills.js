@@ -554,7 +554,7 @@
      location.pathname==='/search'&&typeof document!=='undefined'&&
      typeof document.createElement==='function'&&
      profiles[0][1].some(function(domain){return host===domain||host==='www.'+domain;})){
-    var styleId='zw-google-search-style-v4';
+    var styleId='zw-google-search-style-v5';
     // The device report found modern blocks and #rso, but no #search.
     // Accept either modern wrapper directly, and also the old mobile layout.
     var selector='#rso .MjjYud, #rso .g, #main .MjjYud, #main .g, #search .MjjYud, #search .g, #main .Gx5Zad, #main .ZINbbc, #main .egMi0';
@@ -563,6 +563,8 @@
     var titleSelector='h3, [role="heading"]';
     var surfaceMarker='data-zw-google-surface';
     var surfaceSelector='['+surfaceMarker+'="1"]';
+    var edgeMarker='data-zw-google-edge';
+    var edgeSelector='['+edgeMarker+'="1"]';
     // Match broad, plain structural backgrounds, not buttons, thumbnails,
     // small labels or menus. Reuse Google's own surface color in both themes.
     function unifyGoogleSurface(card){
@@ -579,6 +581,14 @@
            node.hasAttribute('contenteditable')))continue;
         if(node.closest&&node.closest('button,a,[role="button"],[role="menu"],[role="dialog"]'))continue;
         var r=node.getBoundingClientRect(),s=getComputedStyle(node);
+        // Full-size structural wrappers may draw another rectangular border.
+        // Leave partial-height rows and their separators alone.
+        if(r.width>=rect.width*.92&&r.height>=rect.height*.90&&
+           Math.abs(r.left-rect.left)<=5&&Math.abs(r.right-rect.right)<=5&&
+           Math.abs(r.top-rect.top)<=5&&Math.abs(r.bottom-rect.bottom)<=5&&
+           s.position!=='fixed'&&s.position!=='absolute'&&s.backgroundImage==='none'){
+          node.setAttribute(edgeMarker,'1');
+        }
         if(r.width<rect.width*.84||r.height<Math.min(100,rect.height*.5)||
            r.left<rect.left-2||r.right>rect.right+2||r.top<rect.top-2||r.bottom>rect.bottom+2||
            s.position==='fixed'||s.position==='absolute'||s.backgroundImage!=='none'||
@@ -608,6 +618,10 @@
         for(var i=0;i<Math.min(1000,surfaces.length);i++){
           if(surfaces[i].removeAttribute)surfaces[i].removeAttribute(surfaceMarker);
         }
+        var edges=document.querySelectorAll(edgeSelector);
+        for(var i=0;i<Math.min(1000,edges.length);i++){
+          if(edges[i].removeAttribute)edges[i].removeAttribute(edgeMarker);
+        }
         var selected=[];
         // Prefer the outer existing result wrapper to avoid double padding.
         // Do not change DOM order, links, contents, labels or visibility.
@@ -626,9 +640,13 @@
         if(!document.getElementById(styleId)){
           var style=document.createElement('style');style.id=styleId;
           style.textContent=[
-            cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;background-color:var(--zw-google-surface,rgba(128,128,128,.055))!important;}',
+            cardSelector+' {border-radius:14px!important;margin:8px 10px 12px!important;width:auto!important;max-width:calc(100% - 20px);padding:0!important;border:1px solid rgba(128,128,128,.22)!important;box-sizing:border-box!important;background-clip:padding-box!important;overflow:hidden!important;background-color:var(--zw-google-surface,rgba(128,128,128,.055))!important;}',
             cardSelector+' '+surfaceSelector+' {background-color:transparent!important;border-radius:inherit!important;}',
-            cardSelector+' > div:not([role]):not([tabindex]) {border-radius:inherit;}',
+            cardSelector+' '+edgeSelector+' {border-color:transparent!important;box-shadow:none!important;border-radius:inherit!important;background-clip:padding-box!important;}',
+            cardSelector+' > div:not([role]):not([tabindex]) {border-radius:inherit!important;}',
+            // Do not clip keyboard focus rings or opened floating menus.
+            cardSelector+':focus-within {overflow:visible!important;}',
+            cardSelector+':has([aria-haspopup][aria-expanded="true"]),'+cardSelector+':has([role="menu"]),'+cardSelector+':has([role="dialog"]) {overflow:visible!important;}',
             cardSelector+' h3,'+cardSelector+' [role="heading"],#rso a h3,#rso a [role="heading"] {font-size:19px!important;line-height:1.35!important;font-weight:500!important;overflow-wrap:break-word;}',
             cardSelector+' .VwiC3b,'+cardSelector+' .BNeawe,'+cardSelector+' .IsZvec {line-height:1.5!important;overflow-wrap:break-word;}',
             cardSelector+' a:focus-visible {outline:2px solid currentColor;outline-offset:3px;}',
