@@ -56,3 +56,24 @@ vm.runInContext('delete Object.hasOwn;',off);
 vm.runInContext(script,off);
 assert.equal(vm.runInContext('typeof Object.hasOwn',off),'undefined');
 console.log('Compatibility smoke tests passed.');
+
+const web = vm.createContext({URL:class extends URL {},console,location:{protocol:'https:',hostname:'example.org'},ZW_CONFIG:{enabled:true,blocked:[],diagnostics:false}});
+const w = s=>vm.runInContext(s,web);
+w("class Body {arrayBuffer(){return Promise.resolve(new Uint8Array([1,2,255]).buffer);}};globalThis.Blob=class extends Body {};globalThis.Request=class extends Body {};globalThis.Response=class extends Body {};globalThis.URLSearchParams=class {forEach(cb){cb('a','x');cb('b','x');cb('c','y');}};globalThis.AbortSignal=class {get aborted(){return this._aborted;}get reason(){return this._reason;}};globalThis.CSSStyleDeclaration=class {constructor(){this.values={};}getPropertyValue(k){return this.values[k]||'';}setProperty(k,v){this.values[k]=v;}};globalThis.CSS={supports:(p,v)=>p==='-webkit-backdrop-filter'||p==='user-select'||p==='-webkit-user-select'};globalThis.document={createElement:()=>({style:new CSSStyleDeclaration()})};");
+w(script);
+assert.equal(w("new URLSearchParams().size"),3);
+assert.equal(w("(()=>{const s=new AbortSignal();s._aborted=false;s.throwIfAborted();return true;})()"),true);
+assert.equal(w("(()=>{const s=new AbortSignal();s._aborted=true;s._reason='reason';try{s.throwIfAborted();}catch(e){return e;}})()"),'reason');
+assert.equal(w("CSS.escape('0foo')"),'\\30 foo');
+assert.equal(w("CSS.escape('a b')"),'a\\ b');
+assert.equal(w("CSS.escape('-')"),'\\-');
+assert.equal(w("CSS.escape('\\u0000')"),'\uFFFD');
+assert.equal(w("(()=>{const s=new CSSStyleDeclaration();s.backdropFilter='blur(2px)';return s.getPropertyValue('-webkit-backdrop-filter');})()"),'blur(2px)');
+assert.equal(w("'userSelect' in CSSStyleDeclaration.prototype"),false);
+(async()=>{
+  for(const name of ['Blob','Request','Response']){
+    const bytes=await w("new "+name+"().bytes()");
+    assert.equal(Array.from(bytes).join(','),'1,2,255');
+  }
+  console.log('Web API and CSSOM smoke tests passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});
